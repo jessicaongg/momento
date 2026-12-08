@@ -1271,9 +1271,12 @@ const COMMON_WORDS = new Set(["chain","chains","charm","charms","connector","con
 const metalCodes = t => norm(t).replace(/sterling\s+silver|\bsilver\b|\b925\b/g, " ss ").replace(/yellow\s+gold/g, " yg ").replace(/rose\s+gold/g, " rg ").replace(/\bplatinum\b/g, " pt ");
 const nameWords = t => metalCodes(t).split(/[^a-z0-9]+/).filter(w => w.length > 1);
 // karats, metal/colour/finish shorthand and sizes don't say what the product is, so they're left out too
-const SPEC_WORDS = new Set(["rg","yg","wg","ss","gf","gp","pt","gold","rose","yellow","white","silver","sterling","filled","fill","plated","plate","solid","platinum","brass","tone","colour","color"]);
-const isCommonWord = x => COMMON_WORDS.has(x) || SPEC_WORDS.has(x) || /^\d+(k|kt|ct|karat|carat)$/.test(x) || /^\d+(\.\d+)?(mm|cm|m|in|inch|ft)?$/.test(x);
-const queryWords = t => { const w = nameWords(t); const k = w.filter(x => !isCommonWord(x)); return k.length ? k : w; };
+const SPEC_WORDS = new Set(["rg","yg","wg","ss","gf","gp","pt","karat","carat","kt","ct","kgf","kgp","gold","rose","yellow","white","silver","sterling","filled","fill","plated","plate","solid","platinum","brass","tone","colour","color"]);
+// karat / metal / finish / size words: never used to find similar names (14k, 18kt, 14kgf, 24kgp, k14, s925, 14 karat, 1.5mm…)
+const isSpecWord = x => SPEC_WORDS.has(x) || /^\d+(k|kt|ct|karat|carat)(gf|gp|rg|yg|wg)?$/.test(x) || /^k\d+$/.test(x) || /^s?925$/.test(x) || /^\d+(\.\d+)?(mm|cm|m|in|inch|ft)?$/.test(x);
+const isCommonWord = x => COMMON_WORDS.has(x) || isSpecWord(x);
+// leave out spec words always; leave out type words (chain, charm…) too unless nothing else is left
+const queryWords = t => { const w = nameWords(t).filter(x => !isSpecWord(x)); const k = w.filter(x => !COMMON_WORDS.has(x)); return k.length ? k : w; };
 const matchScore = (t, q) => { const ws = nameWords(t); return q.reduce((a, k) => a + (ws.includes(k) ? 2 : ws.some(w => w.startsWith(k) || (k.startsWith(w) && w.length > 2)) ? 1 : 0), 0); };
 function attachSearch({sel, q, hint, also, list, empty, initial}){
   if (!sel || !q) return;
