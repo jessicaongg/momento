@@ -1604,6 +1604,25 @@ function linkForm(l){
       if (renamed) toast(`Renamed ${renamed} stock item${renamed === 1 ? "" : "s"} to match “${data.title}”`);
     }, form => { bindPhoto(form);
       const lcat = form.querySelector("[name=cat]"), lconn = form.querySelector(".linkConn"), ltitle = form.querySelector("[name=title]");
+      // ticking a stock item fills this form's empty / Unsure boxes from it straight away
+      form.querySelector(".connList")?.addEventListener("change", ev => {
+        const cb = ev.target; if (cb.name !== "forItem" || !cb.checked) return;
+        const it = itemById(cb.value); if (!it) return;
+        const el = n => form.querySelector(`[name="${n}"]`), got = [];
+        const fillSel = (n, v, label) => { const e2 = el(n); if (e2 && isBlank(e2.value) && !isBlank(v) && [...e2.options].some(o => o.value === v)) { e2.value = v; got.push(label); } };
+        if (it.cat && !lcat.dataset.touched && lcat.value !== it.cat) { lcat.value = it.cat; lcat.dataset.touched = "1"; got.push("type"); }
+        fillSel("metal", it.metal, "metal"); fillSel("colour", it.colour, "colour"); fillSel("finish", it.finish, "finish"); fillSel("karat", it.karat, "karat");
+        if (it.connector && it.cat === "charm" && !el("connector").checked) { el("connector").checked = true; got.push("connector"); }
+        connVis();
+        const ln = ["pj","kc","un"];
+        if (!ln.some(k => el(k).checked && k !== "un") && (it.lines || []).some(k => k !== "un")) { ln.forEach(k => el(k).checked = (it.lines || []).includes(k)); got.push("used for"); }
+        const ph = el("photo");
+        if (it.photo && ph && !ph.value) { ph.value = it.photo; form.querySelector(".thumb.big").innerHTML = `<img src="${esc(photoSrc(it.photo))}" alt="">`; const rm = form.querySelector("#phRemove"); if (rm) rm.hidden = false; got.push("photo"); }
+        if (it.style && !el("specs").value.trim()) { el("specs").value = it.style; got.push("specifications"); }
+        if (it.cost != null && it.cost !== "" && (el("price").value === "")) { el("price").value = it.cost; el("priceCur").value = "SGD"; if (!el("pack").value.trim()) el("pack").value = `1 ${it.unit || "pcs"}`; got.push("price"); }
+        if (!ltitle.value.trim()) { ltitle.value = baseOf(it.name); got.push("name"); }
+        if (got.length) toast(`Filled in from ${it.name}: ${got.join(", ")}`);
+      });
       const connVis = () => { lconn.hidden = lcat.value !== "charm"; };
       lcat.addEventListener("change", () => { lcat.dataset.touched = "1"; connVis(); });
       if (!l) ltitle.addEventListener("input", () => { if (!lcat.dataset.touched) { lcat.value = guessCat(ltitle.value); connVis(); } });
