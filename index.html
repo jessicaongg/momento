@@ -1620,7 +1620,10 @@ function linkForm(l){
         if (it.photo && ph && !ph.value) { ph.value = it.photo; form.querySelector(".thumb.big").innerHTML = `<img src="${esc(photoSrc(it.photo))}" alt="">`; const rm = form.querySelector("#phRemove"); if (rm) rm.hidden = false; got.push("photo"); }
         if (it.style && !el("specs").value.trim()) { el("specs").value = it.style; got.push("specifications"); }
         if (it.cost != null && it.cost !== "" && (el("price").value === "")) { el("price").value = it.cost; el("priceCur").value = "SGD"; if (!el("pack").value.trim()) el("pack").value = `1 ${it.unit || "pcs"}`; got.push("price"); }
-        if (!ltitle.value.trim()) { ltitle.value = baseOf(it.name); got.push("name"); }
+        // name: takes the stock item's name, even if you typed a few letters to search (a mixed pack uses the part before " – ")
+        const ticked = [...form.querySelectorAll('[name=forItem]:checked')];
+        const nm = ticked.length === 1 || variantOf(it.name) ? baseOf(it.name) : "";
+        if (nm && ltitle.value.trim() !== nm) { ltitle.value = nm; got.unshift("name"); }
         if (got.length) toast(`Filled in from ${it.name}: ${got.join(", ")}`);
       });
       const connVis = () => { lconn.hidden = lcat.value !== "charm"; };
