@@ -128,6 +128,7 @@ label.f{display:flex;flex-direction:column;gap:5px;font-size:.8rem;font-weight:6
 .row .main{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
 .row .title{font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere}
 .row .sub{font-size:.82rem;color:var(--muted);overflow-wrap:anywhere}
+.row .sub.multi{white-space:pre-line}
 .row .end{display:flex;align-items:center;gap:8px;flex:none}
 .row.clickable{cursor:pointer}
 .row.clickable:hover{background:var(--sunk)}
@@ -675,7 +676,7 @@ function expRow(x){
   return `<div class="row clickable" data-a="editExp" data-id="${x.id}" role="button" tabindex="0">
     ${x.photo ? thumb(x.photo, "", "receipt") : ""}
     <div class="main"><div class="title">${esc(x.desc || EXP_CAT[x.cat] || "Expense")} ${x.event ? `<span class="pill fin">${esc(x.event)}</span> ` : ""}${pend ? `<span class="pill low">Waiting for delivery</span>` : ""}</div><div class="sub">${sub}</div>
-      ${stockLine ? `<div class="sub">${esc(stockLine)}</div>` : ""}${disc ? `<div class="sub">${esc(disc)}</div>` : ""}
+      ${stockLine ? `<div class="sub">${esc(stockLine)}</div>` : ""}${x.notes ? `<div class="sub multi">${esc(x.notes)}</div>` : ""}${disc ? `<div class="sub">${esc(disc)}</div>` : ""}
       ${pend && S.canWrite ? `<div><button type="button" class="btn small" data-a="deliver" data-id="${x.id}">Mark delivered</button></div>` : ""}</div>
     <div class="end" style="flex-direction:column;align-items:flex-end;gap:2px"><span class="money">${money(x.amount)}</span>${x.currency && x.currency !== "SGD" ? `<span class="sub num">${esc(fmtCur(x.origAmount, x.currency))}</span>` : ""}</div>
   </div>`;
@@ -702,7 +703,7 @@ function tabBox(t){
     ${S.canWrite ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn small primary" data-a="newPayback">Settle up</button></div>` : ""}
     ${t.paybacks.length ? `<details><summary class="note" style="cursor:pointer">Paybacks (${t.paybacks.length})</summary>
       <div class="list" style="margin-top:8px">${t.paybacks.slice(0, 50).map(x => `<div class="row${S.canWrite ? " clickable" : ""}" ${S.canWrite ? `data-a="editPayback" data-id="${x.id}" role="button" tabindex="0"` : ""}>
-        <div class="main"><div class="title">${esc(x.from)} paid ${esc(x.to)} back</div><div class="sub">${esc([fmtDate(x.date), x.note].filter(Boolean).join(" · "))}</div></div>
+        <div class="main"><div class="title">${esc(x.from)} paid ${esc(x.to)} back</div><div class="sub multi">${esc([fmtDate(x.date), x.note].filter(Boolean).join(" · "))}</div></div>
         <div class="end"><span class="money">${money(x.amount)}</span></div></div>`).join("")}</div></details>` : ""}
   </div>`;
 }
@@ -720,7 +721,7 @@ function paybackForm(x){
         <label class="f">Amount (S$)<input name="amount" type="number" step="0.01" min="0" required inputmode="decimal" value="${e.amount ?? ""}"></label>
         <label class="f">Date<input name="date" type="date" required value="${esc(e.date)}"></label>
       </div>
-      <label class="f">Notes<input name="note" value="${esc(e.note)}" placeholder="optional, e.g. PayNow"></label>
+      <label class="f">Notes<textarea name="note" rows="2" placeholder="optional, e.g. PayNow">${esc(e.note)}</textarea></label>
       <p class="note">Paybacks only change the tab between you. They don't count as business expenses.</p>
       <div class="actions">${delBtn(!!x)}<div class="r"><button type="button" class="btn" data-a="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></div>
     </form>`, async fd => {
@@ -826,7 +827,7 @@ function vLinks(){
         ${u?`<div class="sub"><a class="ext" href="${esc(u)}" target="_blank" rel="noopener">${esc(host(u)||u)}</a></div>`:""}
         ${l.specs?`<div class="specs">${esc(l.specs)}</div>`:""}
         ${its.length?`<div class="sub">For stock: ${its.map(i=>esc(i.name)).join(", ")}</div>`:""}
-        ${l.notes?`<div class="sub">${esc(l.notes)}</div>`:""}
+        ${l.notes?`<div class="sub multi">${esc(l.notes)}</div>`:""}
       </div>
       <div class="end" style="flex-direction:column;align-items:flex-end">
         ${u?`<button class="btn small" data-a="copy" data-id="${l.id}">Copy link</button>`:""}
@@ -1150,7 +1151,7 @@ function expenseForm(x, preset){
               <span style="font-weight:400">For a mixed pack, add each variant (e.g. yellow/green) and how many. Each goes into its own stock item named "&lt;link&gt; – &lt;variant&gt;" when delivered, or adds to the one you already have with that ending.</span>
             </div></div>`}
       ${photoField(e.photo)}
-      <label class="f">Notes<input name="notes" value="${esc(e.notes)}"></label>
+      <label class="f">Notes<textarea name="notes" rows="2">${esc(e.notes)}</textarea></label>
       <div class="actions">${delBtn(!!x)}<div class="r"><button type="button" class="btn" data-a="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></div>
     </form>`, async fd => {
       const cur = fd.get("currency") || "SGD", listIn = numOrNull(fd.get("amount")) || 0;
@@ -1507,7 +1508,7 @@ function woForm(x){
         <label class="f">Amount written off<div class="uin"><input name="qty" type="number" step="any" min="0" required inputmode="decimal" value="${x.qty ?? ""}"><span class="u">${esc(x.unit || "")}</span></div></label>
       </div>
       <label class="f">Reason<select name="reason">${opt(WRITE_OFF, x.reason || "other")}</select></label>
-      <label class="f">Notes<input name="note" value="${esc(x.note)}" placeholder="optional, e.g. clasp broke"></label>
+      <label class="f">Notes<textarea name="note" rows="2" placeholder="optional, e.g. clasp broke">${esc(x.note)}</textarea></label>
       ${it ? `<p class="note">Changing the amount adjusts ${esc(it.name)}'s stock count by the difference (now ${esc(fmtQ(it, it.qty))}).</p>` : ""}
       <div class="actions"><span style="display:flex;gap:8px;flex-wrap:wrap">${delBtn(true)}${it ? `<button type="button" class="btn danger" data-a="armDel" data-restore="1">Delete &amp; return to stock</button>` : ""}</span>
         <div class="r"><button type="button" class="btn" data-a="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></div>
@@ -1576,7 +1577,7 @@ function linkForm(l){
       </div>
       ${photoField(e.photo)}
       <label class="f">Specifications<textarea name="specs" placeholder="Material: 925 sterling silver&#10;Thickness: 1.5mm&#10;Style: figaro&#10;Jump ring: 4mm, 22 gauge, closed">${esc(e.specs)}</textarea></label>
-      <label class="f">Notes<input name="notes" value="${esc(e.notes)}" placeholder="e.g. ships in 7–10 days, buy 2 at a time"></label>
+      <label class="f">Notes<textarea name="notes" rows="2" placeholder="e.g. ships in 7–10 days&#10;buy 2 at a time">${esc(e.notes)}</textarea></label>
       <p class="note">Link this to a stock item from that item's edit screen, so its buy link shows on the Restock tab.</p>
       <div class="actions">${delBtn(!!l)}<div class="r"><button type="button" class="btn" data-a="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></div>
     </form>`, async fd => {
