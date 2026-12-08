@@ -263,7 +263,7 @@ const PAY = ["PayNow","Cash","Card","PayLah","Other"];
 // Starting estimates for chain used per piece (cm); editable in the app under Stock → Chain lengths.
 const PEOPLE = ["Jessica","Valerie"];
 const PAYERS = [...PEOPLE, "Both"];   // "Both" = split 50/50 when paid, so it doesn't change who owes whom
-const EXP_CAT = {stock:"Stock & supplies", onetime:"One-time / equipment", admin:"Admin & fees", marketing:"Packaging & marketing", other:"Other"};
+const EXP_CAT = {stock:"Stock & supplies", onetime:"One-time / equipment", admin:"Admin & fees", marketing:"Packaging & marketing", shipping:"Shipping", other:"Other"};
 // Currencies the app can convert to SGD (rates from the European Central Bank via frankfurter.dev).
 const CURS = {SGD:"S$", USD:"US$", MYR:"RM", CNY:"CN¥", EUR:"€", GBP:"£", AUD:"A$", HKD:"HK$", JPY:"JP¥", KRW:"₩", THB:"฿", IDR:"Rp", PHP:"₱", INR:"₹"};
 const NO_DEC = ["JPY","KRW","IDR"];
@@ -1831,6 +1831,7 @@ async function linkPictures(buf){
 const bytesHash = async b => [...new Uint8Array(await crypto.subtle.digest("SHA-256", await b.arrayBuffer()))].slice(0, 12).map(x => x.toString(16).padStart(2, "0")).join("");
 
 function mapExpCat(v, prev){ const s = norm(v); if (!s) return prev || "other";
+  if (/ship|postage|post\b|delivery|courier|freight|mail/.test(s)) return "shipping";
   if (/stock|suppl/.test(s)) return "stock"; if (/one|equip|setup|set-up|tool/.test(s)) return "onetime";
   if (/admin|fee|regist|licen/.test(s)) return "admin"; if (/pack|market|ads?\b/.test(s)) return "marketing"; return "other"; }
 // Accepts Excel date numbers, 2026-10-03, and day/month/year (Singapore style).
