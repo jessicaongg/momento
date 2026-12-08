@@ -305,7 +305,7 @@ const DEFAULT_LEN = {Bracelet:17, Anklet:24, Necklace:45, Ring:6, "Bottle keycha
 const S = {
   items:[], sales:[], links:[], shop:[], activity:[], expenses:[], deadstock:[], settle:[], who:"",
   loaded:{items:false,sales:false,links:false,shop:false,activity:false,expenses:false,deadstock:false,settle:false},
-  ef:{month:"all",cat:"all",who:"all"},
+  ef:{month:"all",cat:"all",who:"all",event:"all"},
   tab:"overview", f:{cat:"all",metal:"all",line:"all",q:""}, sf:{month:"all",line:"all",who:"all"},
   canWrite:true, me:null, names:{}, db:null, user:null, lengths:{...DEFAULT_LEN}
 };
@@ -439,7 +439,7 @@ const searchHit = (text, q) => { const words = String(q || "").toLowerCase().spl
   const hay = metalCodes(text) + " " + String(text).toLowerCase(); return words.every(w => hay.includes(w) || hay.includes(metalCodes(w).trim())); };
 const itemText = i => [i.name, i.style, i.notes, CAT[i.cat], METAL[i.metal], colourLabel(i.colour), FINISH[i.finish], i.karat ? KARAT[i.karat] : "", (i.lines||[]).map(l => LINE[l] || LINE_SHORT[l]).join(" "), linkById(i.linkId)?.title].filter(Boolean).join(" ");
 const linkText = l => [l.title, CAT[linkCat(l)], l.shop, l.specs, l.notes, l.url, l.pack, METAL[l.metal], colourLabel(l.colour), FINISH[l.finish], l.karat ? KARAT[l.karat] : "", (l.lines||[]).map(x => LINE[x] || LINE_SHORT[x]).join(" ")].filter(Boolean).join(" ");
-const expText = x => [x.desc, x.shop, x.notes, x.who, x.pay, EXP_CAT[x.cat], linkById(x.linkId)?.title, itemById(x.itemId)?.name, splitText(x.split), x.currency, FINISH[x.finish], x.karat ? KARAT[x.karat] : ""].filter(Boolean).join(" ");
+const expText = x => [x.desc, x.event, x.shop, x.notes, x.who, x.pay, EXP_CAT[x.cat], linkById(x.linkId)?.title, itemById(x.itemId)?.name, splitText(x.split), x.currency, FINISH[x.finish], x.karat ? KARAT[x.karat] : ""].filter(Boolean).join(" ");
 
 // "13 items" or, when a search/filter is on, "3 of 13 items"
 const tally = (shown, total, one, many) => `<span class="tally num">${shown === total ? `${total} ${total === 1 ? one : many}` : `${shown} of ${total} ${total === 1 ? one : many}`}</span>`;
@@ -659,6 +659,9 @@ const splitRow = c => `<div class="usedrow" style="grid-template-columns:1fr 90p
 const parseSplit = t => String(t || "").split(/[,;\n]+/).map(p => { const m = p.trim().match(/^(.*?)[\s:x×-]*(\d+(?:\.\d+)?)$/i); return m && m[1].trim() ? {colour: m[1].trim(), qty: parseFloat(m[2])} : null; }).filter(Boolean);
 const splitText = sp => (sp || []).map(x => `${x.colour} ${x.qty}`).join(", ");
 
+// Events (markets, pop-ups…): free text, matched to an existing name ignoring case and spacing
+const eventNames = () => [...new Set(S.expenses.map(x => (x.event || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+const matchEvent = v => { const t = String(v || "").trim().replace(/\s+/g, " "); if (!t) return ""; return eventNames().find(n => n.toLowerCase() === t.toLowerCase()) || t; };
 function expRow(x){
   const {link, item} = stockTarget(x);
   const pend = isPending(x);
@@ -671,7 +674,7 @@ function expRow(x){
   const disc = Number(x.discount) > 0 ? `Saved ${fmtCur(x.discount, x.currency)}${x.discountFor ? " (" + x.discountFor + ")" : ""}` : "";
   return `<div class="row clickable" data-a="editExp" data-id="${x.id}" role="button" tabindex="0">
     ${x.photo ? thumb(x.photo, "", "receipt") : ""}
-    <div class="main"><div class="title">${esc(x.desc || EXP_CAT[x.cat] || "Expense")} ${pend ? `<span class="pill low">Waiting for delivery</span>` : ""}</div><div class="sub">${sub}</div>
+    <div class="main"><div class="title">${esc(x.desc || EXP_CAT[x.cat] || "Expense")} ${x.event ? `<span class="pill fin">${esc(x.event)}</span> ` : ""}${pend ? `<span class="pill low">Waiting for delivery</span>` : ""}</div><div class="sub">${sub}</div>
       ${stockLine ? `<div class="sub">${esc(stockLine)}</div>` : ""}${disc ? `<div class="sub">${esc(disc)}</div>` : ""}
       ${pend && S.canWrite ? `<div><button type="button" class="btn small" data-a="deliver" data-id="${x.id}">Mark delivered</button></div>` : ""}</div>
     <div class="end" style="flex-direction:column;align-items:flex-end;gap:2px"><span class="money">${money(x.amount)}</span>${x.currency && x.currency !== "SGD" ? `<span class="sub num">${esc(fmtCur(x.origAmount, x.currency))}</span>` : ""}</div>
@@ -733,7 +736,8 @@ function paybackForm(x){
 function vExpenses(){
   const f = S.ef;
   const months = [...new Set(S.expenses.map(x=>monthKey(x.date)))].sort().reverse();
-  const list = S.expenses.filter(x => (f.month==="all"||monthKey(x.date)===f.month) && (f.cat==="all"||x.cat===f.cat) && (f.who==="all"||x.who===f.who) && searchHit(expText(x), S.eq)).sort(bySaleDesc);
+  const list = S.expenses.filter(x => (f.month==="all"||monthKey(x.date)===f.month) && (f.cat==="all"||x.cat===f.cat) && (f.who==="all"||x.who===f.who) && (!f.event || f.event==="all" || (f.event==="none" ? !x.event : x.event===f.event)) && searchHit(expText(x), S.eq)).sort(bySaleDesc);
+  const evs = eventNames();
   const groups = {}; list.forEach(x => (groups[monthKey(x.date)] ||= []).push(x));
   const body = Object.keys(groups).sort().reverse().map(k => {
     const g = groups[k];
@@ -751,6 +755,7 @@ function vExpenses(){
       <label class="f">Type<select id="efCat"><option value="all">All types</option>${Object.entries(EXP_CAT).map(([k,l])=>`<option value="${k}" ${f.cat===k?"selected":""}>${esc(l)}</option>`).join("")}</select></label>
       <label class="f">Paid by<select id="efWho"><option value="all">Anyone</option>${PAYERS.map(p=>`<option ${f.who===p?"selected":""}>${p}</option>`).join("")}</select></label>
     </div>
+    ${evs.length ? `<label class="f">Event<select id="efEvent"><option value="all">All events</option>${evs.map(n=>`<option value="${esc(n)}" ${f.event===n?"selected":""}>${esc(n)}</option>`).join("")}<option value="none" ${f.event==="none"?"selected":""}>Not for an event</option></select></label>` : ""}
     <p class="note num">${list.length} shown · total ${money(sumAmt(list))}${byCat.length ? " · " + byCat.map(([l,v])=>`${esc(l)} ${money(v)}`).join(" · ") : ""}</p>
     <div class="list">${loading("expenses") || (list.length ? body : `<div class="empty">${S.expenses.length ? "No expenses match these filters." : "No expenses yet. Add what you've spent so far, like chain and charm orders, your welder, or registration fees. Many at once? Use Excel."}</div>`)}</div>
   </section>`;
@@ -1127,6 +1132,8 @@ function expenseForm(x, preset){
         <label class="f">Payment<select name="pay">${PAY.map(p=>`<option ${p===e.pay?"selected":""}>${p}</option>`).join("")}</select></label>
         <label class="f">Shop / supplier<input name="shop" value="${esc(e.shop)}" placeholder="optional"></label>
       </div>
+      <label class="f">Event<input name="event" list="eventList" value="${esc(e.event)}" placeholder="optional, e.g. Christmas market 2026" autocomplete="off"></label>
+      <datalist id="eventList">${eventNames().map(n => `<option value="${esc(n)}">`).join("")}</datalist>
       <div class="f">Quantity
         <div class="xl-row" id="expQtyRow"><div class="uin"><input name="qty" type="number" step="any" min="0" inputmode="decimal" placeholder="e.g. 10" aria-label="Quantity" style="max-width:150px" value="${e.qty ?? ""}" ${delivered ? "disabled" : ""}><span class="u" id="expUnitLbl"></span></div><select name="unit" id="expUnit" style="width:auto" aria-label="Unit" ${delivered ? "disabled" : ""}>${opt({pcs:"pcs",m:"metres (m)",cm:"cm",ft:"feet (ft)",inch:"inches",set:"sets",pack:"packs"}, e.unit || "pcs")}</select></div>
       </div>
@@ -1153,7 +1160,7 @@ function expenseForm(x, preset){
       if (cur !== "SGD") { rate = numOrNull(fd.get("rate")); if (!rate) { try { rate = await getRate(cur, fd.get("date")); } catch(err) { throw {code:"fx"}; } } }
       const data = {date:fd.get("date"), amount:Math.round(net*rate*100)/100, currency:cur, listPrice:listIn, discount:disc, discountFor:(fd.get("discountFor")||"").trim(), finish:fd.get("finish")||"", karat:fd.get("karat")||"",
         origAmount:net, rate, desc:fd.get("desc").trim(), cat:fd.get("cat"),
-        who:fd.get("who")||"", pay:fd.get("pay"), shop:fd.get("shop").trim(), notes:fd.get("notes").trim(), photo:fd.get("photo")||""};
+        who:fd.get("who")||"", pay:fd.get("pay"), shop:fd.get("shop").trim(), event:matchEvent(fd.get("event")), notes:fd.get("notes").trim(), photo:fd.get("photo")||""};
       if (!delivered) {
         const {link, item} = resolveSrc(fd.get("src") || "");
         const qty = numOrNull(fd.get("qty"));
@@ -1653,7 +1660,7 @@ const loadXLSX = () => xlsxP ||= new Promise((res, rej) => {
 });
 const STOCK_COLS = ["ID","Name","Type","Metal","Style / details","Used for","In stock","Unit","Restock at","Cost per unit (S$)","Supplier link","Notes","Dead stock","Finish","Connector","Karat","No restock","Colour"];
 const LINK_COLS = ["ID","Product name","Type","Link","Shop","Metal","Used for","Price","Currency","Pack size","Specifications","Notes","Photo","Finish","Favourite","Connector","Karat","Colour"];
-const EXP_COLS = ["ID","Date","Type","Item","Product link","Quantity","Unit","Delivered","Amount","Currency","Paid (S$)","Paid by","Payment","Shop / supplier","Notes","Finish","Karat","Colours"];
+const EXP_COLS = ["ID","Date","Type","Item","Product link","Quantity","Unit","Delivered","Amount","Currency","Paid (S$)","Paid by","Payment","Shop / supplier","Notes","Finish","Karat","Colours","Event"];
 const SALES_COLS = ["Date","Line","Product","Details","Price (S$)","Discount (S$)","Discount for","Paid (S$)","Payment","Customer / event","Materials used","Sold by","Photo"];
 const HELP = [
   "momento.co stock book spreadsheet", "Co-owned by Jessica & Valerie", "",
@@ -1715,9 +1722,9 @@ async function buildWorkbook(){
       "Delivered": x.qty && (x.linkId || x.itemId) ? (isDelivered(x) ? "Yes" : "No") : "",
       "Amount": x.listPrice ?? x.origAmount ?? (Number(x.amount)||0), 
       "Currency": x.currency || "SGD", "Paid (S$)": Number(x.amount)||0,
-      "Paid by":x.who||"", "Payment":x.pay||"", "Shop / supplier":x.shop||"", "Notes":x.notes||"", "Finish": x.finish ? FINISH[x.finish] : "", "Karat": x.karat ? KARAT[x.karat] : "", "Colours": splitText(x.split)};
+      "Paid by":x.who||"", "Payment":x.pay||"", "Shop / supplier":x.shop||"", "Notes":x.notes||"", "Finish": x.finish ? FINISH[x.finish] : "", "Karat": x.karat ? KARAT[x.karat] : "", "Colours": splitText(x.split), "Event": x.event || ""};
   });
-  add(exps, EXP_COLS, [22,11,22,36,32,11,6,10,11,9,12,10,10,20,30,12,8,22], "Expenses");
+  add(exps, EXP_COLS, [22,11,22,36,32,11,6,10,11,9,12,10,10,20,30,12,8,22,24], "Expenses");
   add(sales, SALES_COLS, [11,20,16,36,10,12,20,10,10,18,42,14,40], "Sales");
   if (S.deadstock.length) add([...S.deadstock].sort((a,b)=>(b.date||"").localeCompare(a.date||"")).map(x => ({"Date":x.date||"", "Item":x.name||"", "Qty":x.qty, "Unit":x.unit||"",
     "Reason":WRITE_OFF[x.reason]||"", "Value at cost (S$)":x.value ?? "", "By":x.who||""})), ["Date","Item","Qty","Unit","Reason","Value at cost (S$)","By"], [11,36,8,6,14,16,10], "Dead stock");
@@ -1881,7 +1888,7 @@ async function planImport(file){
     }
     const data = {date, amount: sgd, currency: cur, listPrice: list, discount: disc, discountFor: txt(pick(r,"discount for")), origAmount: net, rate,
       desc: desc || "Expense", cat: mapExpCat(pick(r,"type","category"), ex?.cat), who,
-      pay: txt(pick(r,"payment")), shop: txt(pick(r,"shop / supplier","shop","supplier")), notes: txt(pick(r,"notes")), finish: mapFinish(pick(r,"finish")), karat: mapKarat(pick(r,"karat","carat","ct"))};
+      pay: txt(pick(r,"payment")), shop: txt(pick(r,"shop / supplier","shop","supplier")), event: (v => txt(v) ? matchEvent(v) : (ex?.event || ""))(pick(r,"event")), notes: txt(pick(r,"notes")), finish: mapFinish(pick(r,"finish")), karat: mapKarat(pick(r,"karat","carat","ct"))};
     const linkIn = txt(pick(r,"product link")), qtyIn = numCell(pick(r,"quantity","qty received","qty")), unitIn = txt(pick(r,"unit"));
     const delIn = norm(pick(r,"delivered")), saysYes = /^(y|yes|true|1|delivered|done)$/.test(delIn);
     if (!(ex && isDelivered(ex))) {
@@ -2124,6 +2131,7 @@ document.addEventListener("change", ev => {
   if (ev.target.id==="efMonth") { S.ef.month = ev.target.value; render(); }
   if (ev.target.id==="efCat") { S.ef.cat = ev.target.value; render(); }
   if (ev.target.id==="efWho") { S.ef.who = ev.target.value; render(); }
+  if (ev.target.id==="efEvent") { S.ef.event = ev.target.value; render(); }
   if (ev.target.id==="whoSel") { setWho(ev.target.value); if (S.who) toast(`Logging as ${S.who}`); }
 });
 
