@@ -778,7 +778,7 @@ function orderRow(e){
       <div class="sub">${esc(names.slice(0, 3).join(", ") + (names.length > 3 ? ` +${names.length - 3} more` : ""))}</div>
       ${shown !== total ? `<div class="sub">${esc(`${lines.length} of ${all.length} lines match · order total ${money(total)}`)}</div>` : ""}
       <div class="sub" style="color:var(--ink);font-weight:600">${open ? "▾ Hide items" : "▸ Show items"}</div></div>
-    <div class="end"><span class="money">${money(shown)}</span></div>
+    <div class="end" style="flex-direction:column;align-items:flex-end;gap:2px"><span class="money">${money(shown)}</span>${(() => { const c = first.currency || "SGD"; return c !== "SGD" && lines.every(x => (x.currency || "SGD") === c) ? `<span class="sub num">${esc(fmtCur(lines.reduce((a, x) => a + (Number(x.origAmount ?? x.listPrice) || 0), 0), c))}</span>` : ""; })()}</div>
   </div>
   ${open ? `<div class="rc-lines">${lines.map(x => expRow(x, true)).join("")}
     ${S.canWrite ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn small primary" data-a="editOrder" data-id="${esc(e.id)}">Edit order</button>${pend.length ? `<button type="button" class="btn small" data-a="deliverAll" data-id="${esc(e.id)}">Mark all delivered (${pend.length})</button>` : ""}</div>` : ""}</div>` : ""}`;
