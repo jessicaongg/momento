@@ -1039,6 +1039,9 @@ function itemForm(it){
       const ref = it ? S.db.collection("items").doc(it.id) : S.db.collection("items").doc();
       await ref.set(data); toast(wo ? `Saved. ${wo} ${data.unit||""} written off` : it?"Item saved":"Item added");
       const synced = await syncFromItem(it, data, ref.id);
+      if (it) { await renameInExpenses({itemId: ref.id}, it.name, data.name);
+        const sp = {}; for (const k of ["finish","karat"]) if ((it[k] || "") !== (data[k] || "")) sp[k] = data[k];
+        await specsToExpenses(data.linkId && data.linkId === it.linkId ? data.linkId : "", [ref.id], sp); }
       if (data.linkId && (!it || it.linkId !== data.linkId) && linkById(data.linkId)) {
         const got = await connectLinkToItem(linkById(data.linkId), {...data, id: ref.id});
         toast(`Connected to “${linkById(data.linkId).title}”${got.length ? ". Filled in: " + got.join(", ") : ""}`);
@@ -1257,7 +1260,8 @@ function expenseForm(x, preset){
           receiptNote: `${fmtCur(net, cur)} on the receipt${parts.length ? " + " + parts.join(", ") : ""}`});
       }
       let id;
-      if (x) { id = x.id; await S.db.collection("expenses").doc(id).update({...data, ...stamp()}); }
+      if (x) { id = x.id; await S.db.collection("expenses").doc(id).update({...data, ...stamp()});
+        const pushed = await expenseToProduct(x, data); if (pushed.length) toast(`Saved. Also updated the ${pushed.join(", ")} on the link / stock item`); }
       else { const r = S.db.collection("expenses").doc(); id = r.id; await r.set({...data, by:S.me, createdAt:Date.now()}); }
       if (hasExtra) {
         const base = {date: data.date, currency: cur, rate, who: data.who, pay: data.pay, shop: data.shop, event: data.event, notes: data.notes, photo: data.photo, receipt: data.receipt, rTax: xs.tax, rDisc: xs.disc,
@@ -1490,6 +1494,7 @@ function receiptForm(preset){
           Object.assign(data, {by: ex.by || data.by, createdAt: ex.createdAt || data.createdAt});
           if (isDelivered(ex)) Object.assign(data, {linkId: ex.linkId || "", itemId: ex.itemId || "", qty: ex.qty ?? null, unit: ex.unit || data.unit, delivered: ex.delivered ?? true, deliveredAt: ex.deliveredAt || null, itemIds: ex.itemIds || [], split: ex.split || []});
           await S.db.collection("expenses").doc(ex.id).set({...data, ...stamp()}); ids.push([ex.id, data]);
+          await expenseToProduct(ex, {desc: data.desc});
         } else { const r = S.db.collection("expenses").doc(); await r.set(data); ids.push([r.id, data]); }
       }
       // lines removed from the order
@@ -1683,13 +1688,59 @@ const variantOf = n => { n = String(n || ""); const i = n.lastIndexOf(" – "); 
 const baseOf = n => { n = String(n || ""); const i = n.lastIndexOf(" – "); return i > 0 ? n.slice(0, i).trim() : n.trim(); };
 const nameFor = (title, it, alone) => variantOf(it.name) ? `${title} – ${variantOf(it.name)}` : alone ? title : null;
 // after a link is renamed or connected: rename its stock items to match
+// Expenses keep a copy of the product's name, finish and karat. Keep them in step with links and stock.
+async function renameInExpenses({linkId, itemId}, oldName, newName){
+  if (!oldName || !newName || oldName === newName) return 0;
+  let n = 0;
+  for (const x of S.expenses) {
+    if (!((linkId && x.linkId === linkId) || (itemId && x.itemId === itemId) || (itemId && (x.itemIds || []).includes(itemId)))) continue;
+    if (norm(x.desc) !== norm(oldName)) continue;
+    await S.db.collection("expenses").doc(x.id).update({desc: newName}); n++;
+  }
+  return n;
+}
+async function specsToExpenses(linkId, itemIds, patch){
+  const p = {}; if ("finish" in patch) p.finish = patch.finish || ""; if ("karat" in patch) p.karat = patch.karat || "";
+  if (!Object.keys(p).length) return 0;
+  let n = 0;
+  for (const x of S.expenses) {
+    if (!((linkId && x.linkId === linkId) || (x.itemId && itemIds.includes(x.itemId)))) continue;
+    const q = {}; for (const k in p) if ((x[k] || "") !== p[k]) q[k] = p[k];
+    if (Object.keys(q).length) { await S.db.collection("expenses").doc(x.id).update(q); n++; }
+  }
+  return n;
+}
+// An expense was edited: carry a new name / finish / karat back to its link and stock item
+async function expenseToProduct(oldX, newX){
+  if (("linkId" in newX && (newX.linkId || "") !== (oldX.linkId || "")) || ("itemId" in newX && (newX.itemId || "") !== (oldX.itemId || ""))) return [];   // moved to another product: leave both alone
+  const {link, item} = stockTarget(oldX); if (!link && !item) return [];
+  const done = [];
+  if (newX.desc && newX.desc !== oldX.desc) {
+    if (link && norm(oldX.desc) === norm(link.title)) {
+      await S.db.collection("links").doc(link.id).update({title: newX.desc}); await alignNamesFromLink(link.id, newX.desc);
+      await renameInExpenses({linkId: link.id}, link.title, newX.desc); done.push("link name");
+    } else if (item && norm(oldX.desc) === norm(item.name)) {
+      await S.db.collection("items").doc(item.id).update({name: newX.desc, ...stamp()});
+      if (item.linkId) await alignNamesFromItem(item.id, newX.desc, item.linkId);
+      await renameInExpenses({itemId: item.id}, item.name, newX.desc); done.push("stock name");
+    }
+  }
+  const sp = {}; for (const k of ["finish","karat"]) if (k in newX && !isBlank(newX[k]) && newX[k] !== oldX[k]) sp[k] = newX[k];
+  if (Object.keys(sp).length) {
+    if (link) { const nl = {...link, ...sp}; await S.db.collection("links").doc(link.id).update(sp); await syncFromLink(link, nl, link.id); }
+    else if (item) { const ni = {...item, ...sp}; await S.db.collection("items").doc(item.id).update({...sp, ...stamp()}); await syncFromItem(item, ni, item.id); }
+    await specsToExpenses(link?.id, link ? S.items.filter(i => i.linkId === link.id).map(i => i.id) : [item.id], sp);
+    done.push(Object.keys(sp).join(" and "));
+  }
+  return done;
+}
 async function alignNamesFromLink(linkId, title, extra = []){
   const ids = new Set([...S.items.filter(i => i.linkId === linkId && !i.dead).map(i => i.id), ...extra.map(i => i.id)]);
   const items = [...ids].map(id => itemById(id)).filter(Boolean);
   let n = 0;
   for (const it of items) {
     const want = nameFor(title, it, items.length === 1);
-    if (want && want !== it.name) { await S.db.collection("items").doc(it.id).update({name: want, ...stamp()}); logAct(`renamed ${it.name} to ${want} to match its link`); n++; }
+    if (want && want !== it.name) { await S.db.collection("items").doc(it.id).update({name: want, ...stamp()}); await renameInExpenses({itemId: it.id}, it.name, want); logAct(`renamed ${it.name} to ${want} to match its link`); n++; }
   }
   return n;
 }
@@ -1700,8 +1751,8 @@ async function alignNamesFromItem(itemId, name, linkId){
   if (others.length && !variantOf(name)) return null;
   const title = baseOf(name); if (!title) return null;
   let n = 0;
-  if (title !== link.title) { await S.db.collection("links").doc(link.id).update({title}); logAct(`renamed supplier link ${link.title} to ${title} to match stock`); n++; }
-  for (const o of others) { const want = nameFor(title, o, false); if (want && want !== o.name) { await S.db.collection("items").doc(o.id).update({name: want, ...stamp()}); n++; } }
+  if (title !== link.title) { await S.db.collection("links").doc(link.id).update({title}); await renameInExpenses({linkId: link.id}, link.title, title); logAct(`renamed supplier link ${link.title} to ${title} to match stock`); n++; }
+  for (const o of others) { const want = nameFor(title, o, false); if (want && want !== o.name) { await S.db.collection("items").doc(o.id).update({name: want, ...stamp()}); await renameInExpenses({itemId: o.id}, o.name, want); n++; } }
   return n ? title : null;
 }
 
@@ -1918,6 +1969,9 @@ function linkForm(l){
       if (!l) data.createdAt = Date.now();
       await (l ? ref.update(data) : ref.set(data)); toast(l?"Link saved":"Link added");
       const syncedN = await syncFromLink(l, data, ref.id);
+      if (l) { await renameInExpenses({linkId: ref.id}, l.title, data.title);
+        const sp = {}; for (const k of ["finish","karat"]) if ((l[k] || "") !== (data[k] || "")) sp[k] = data[k];
+        await specsToExpenses(ref.id, S.items.filter(i => i.linkId === ref.id).map(i => i.id), sp); }
       if (syncedN) toast(`Link saved. Also updated ${syncedN} connected stock item${syncedN === 1 ? "" : "s"}`);
       logAct(`${l?"edited":"added"} supplier link ${data.title}`);
       const toConnect = fd.getAll("forItem").map(id => itemById(id)).filter(Boolean);
