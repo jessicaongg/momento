@@ -641,7 +641,7 @@ async function deliver(expId){
       if (ex) { await adjustStock([{itemId: ex.id, qty: convLen(sp.qty, x.unit, ex.unit) ?? sp.qty}], +1); ids.push(ex.id); }
       else {
         const r = S.db.collection("items").doc(); ids.push(r.id); made++;
-        await r.set({...newItemFromLink(splitLink, sp.qty, x.unit || "pcs", x.amount * sp.qty / total), name: `${splitLink.title} – ${sp.colour}`, colour: COLOURS.includes(mapColour(sp.colour)) ? mapColour(sp.colour) : (splitLink.colour !== "Mixed" ? splitLink.colour || "" : ""),
+        await r.set({...newItemFromLink(splitLink, sp.qty, x.unit || "pcs", goodsSGD(x) * sp.qty / total), name: `${splitLink.title} – ${sp.colour}`, colour: COLOURS.includes(mapColour(sp.colour)) ? mapColour(sp.colour) : (splitLink.colour !== "Mixed" ? splitLink.colour || "" : ""),
           photo: splitLink.photo || "", finish: x.finish || splitLink.finish || "", karat: x.karat || splitLink.karat || karatFromText(splitLink.title)});
       }
     }
@@ -652,7 +652,7 @@ async function deliver(expId){
   const {link, item} = stockTarget(x);
   let itemId = "", made = false;
   if (item) { itemId = item.id; await adjustStock([{itemId, qty: convLen(qty, x.unit, item.unit) ?? qty}], +1); }
-  else if (link) { const r = S.db.collection("items").doc(); itemId = r.id; made = true; await r.set({...newItemFromLink(link, qty, x.unit || "pcs", x.amount), photo: link.photo || "", finish: x.finish || link.finish || "", karat: x.karat || link.karat || karatFromText(link.title)}); }
+  else if (link) { const r = S.db.collection("items").doc(); itemId = r.id; made = true; await r.set({...newItemFromLink(link, qty, x.unit || "pcs", goodsSGD(x)), photo: link.photo || "", finish: x.finish || link.finish || "", karat: x.karat || link.karat || karatFromText(link.title)}); }
   else return null;
   await S.db.collection("expenses").doc(expId).update({delivered:true, deliveredAt:Date.now(), itemId});
   const it = itemById(itemId) || {unit: x.unit};
@@ -694,7 +694,7 @@ function expRow(x, inOrder){
   return `<div class="row clickable" data-a="editExp" data-id="${x.id}" role="button" tabindex="0">
     ${(() => { const pp = link?.photo || item?.photo || ""; return pp ? thumb(pp, "", x.desc || "item") : x.photo && !inOrder ? thumb(x.photo, "", "receipt") : ""; })()}
     <div class="main"><div class="title">${esc(x.desc || EXP_CAT[x.cat] || "Expense")} ${x.event && !inOrder ? `<span class="pill fin">${esc(x.event)}</span> ` : ""}${x.receipt && !inOrder ? `<span class="pill uncounted">Part of an order</span> ` : ""}${pend ? `<span class="pill low">Waiting for delivery</span>` : ""}</div><div class="sub">${sub}</div>
-      ${stockLine ? `<div class="sub">${esc(stockLine)}</div>` : ""}${x.receipt ? (inOrder ? (x.receiptNote && !/for this order$/.test(x.receiptNote) ? `<div class="sub">${esc(x.receiptNote)}</div>` : "") : (() => { const g = S.expenses.filter(e => e.receipt === x.receipt); return `<div class="sub">${esc(`${x.receiptNote ? x.receiptNote + " · " : ""}order total ${money(sumAmt(g))} (${g.length} line${g.length === 1 ? "" : "s"})`)}</div>`; })()) : ""}${x.notes ? `<div class="sub multi">${esc(x.notes)}</div>` : ""}${x.photo && !inOrder && (link?.photo || item?.photo) ? `<div><button type="button" class="btn small ghost" data-a="viewPhoto" data-photo="${esc(x.photo)}">View receipt</button></div>` : ""}${disc ? `<div class="sub">${esc(disc)}</div>` : ""}
+      ${stockLine ? `<div class="sub">${esc(stockLine)}</div>` : ""}${x.receipt ? (inOrder ? (x.receiptNote && !/for this order$/.test(x.receiptNote) ? `<div class="sub">${esc(x.receiptNote)}</div>` : "") : (() => { const g = S.expenses.filter(e => e.receipt === x.receipt); return `<div class="sub">${esc(`${x.receiptNote ? x.receiptNote + " · " : ""}order total ${money(sumAmt(g))} (${g.length} line${g.length === 1 ? "" : "s"})`)}</div>`; })()) : ""}${hasExtras(x) ? `<div class="sub">${esc(extrasText(x))}</div>` : ""}${x.notes ? `<div class="sub multi">${esc(x.notes)}</div>` : ""}${x.photo && !inOrder && (link?.photo || item?.photo) ? `<div><button type="button" class="btn small ghost" data-a="viewPhoto" data-photo="${esc(x.photo)}">View receipt</button></div>` : ""}${disc ? `<div class="sub">${esc(disc)}</div>` : ""}
       ${pend && S.canWrite ? `<div><button type="button" class="btn small" data-a="deliver" data-id="${x.id}">Mark delivered</button></div>` : ""}</div>
     <div class="end" style="flex-direction:column;align-items:flex-end;gap:2px"><span class="money">${money(x.amount)}</span>${x.currency && x.currency !== "SGD" ? `<span class="sub num">${esc(fmtCur(x.origAmount, x.currency))}</span>` : ""}</div>
   </div>`;
@@ -753,6 +753,12 @@ function paybackForm(x){
 }
 
 // Lines saved from one multi-item purchase share x.receipt: show them as one row (tap to open)
+// A single expense can carry its own shipping, tax, transaction fee and discount (in its own currency).
+const hasExtras = x => !x.receipt && !!(Number(x.ship) || Number(x.tax) || Number(x.fee) || Number(x.sdisc));
+const extraSGD = (x, k) => Math.round((Number(x[k]) || 0) * (Number(x.rate) || 1) * 100) / 100;
+// the part of an expense that is the goods (for stock cost per unit): leaves out its shipping and fee
+const goodsSGD = x => hasExtras(x) ? Math.max(0, Math.round(((Number(x.amount) || 0) - extraSGD(x, "ship") - extraSGD(x, "fee")) * 100) / 100) : (Number(x.amount) || 0);
+const extrasText = x => { const c = x.currency || "SGD"; return [`item ${fmtCur(x.rPrice ?? 0, c)}`, Number(x.ship) ? `shipping ${fmtCur(x.ship, c)}` : "", Number(x.tax) ? `tax ${fmtCur(x.tax, c)}` : "", Number(x.fee) ? `transaction fee ${fmtCur(x.fee, c)}` : "", Number(x.sdisc) ? `discount −${fmtCur(x.sdisc, c)}` : ""].filter(Boolean).join(" + ").replace("+ discount", "· discount"); };
 function expEntries(list){
   const out = [], seen = new Map();
   for (const x of list) {
@@ -799,7 +805,7 @@ function editOrder(rid){
 function vExpenses(){
   const f = S.ef;
   const months = [...new Set(S.expenses.map(x=>monthKey(x.date)))].sort().reverse();
-  const list = S.expenses.filter(x => (f.month==="all"||monthKey(x.date)===f.month) && (f.cat==="all"||x.cat===f.cat) && (f.who==="all"||x.who===f.who) && (!f.event || f.event==="all" || (f.event==="none" ? !x.event : x.event===f.event)) && searchHit(expText(x), S.eq)).sort(bySaleDesc);
+  const list = S.expenses.filter(x => (f.month==="all"||monthKey(x.date)===f.month) && (f.cat==="all"||x.cat===f.cat||(f.cat==="shipping" && hasExtras(x) && Number(x.ship) > 0)) && (f.who==="all"||x.who===f.who) && (!f.event || f.event==="all" || (f.event==="none" ? !x.event : x.event===f.event)) && searchHit(expText(x), S.eq)).sort(bySaleDesc);
   const evs = eventNames();
   const groups = {}; list.forEach(x => (groups[monthKey(x.date)] ||= []).push(x));
   const body = Object.keys(groups).sort().reverse().map(k => {
@@ -807,7 +813,9 @@ function vExpenses(){
     const en = expEntries(g);
     return `<div class="monthhead"><span>${esc(monthLabel(k))}</span><span class="num">${en.length} expense${en.length===1?"":"s"} · ${money(sumAmt(g))}</span></div>` + en.map(entryRow).join("");
   }).join("");
-  const byCat = Object.entries(EXP_CAT).map(([k,l]) => [l, sumAmt(list.filter(x=>x.cat===k))]).filter(([,v]) => v > 0);
+  const catTot = {}; list.forEach(x => { const sh = hasExtras(x) ? extraSGD(x, "ship") : 0, fe = hasExtras(x) ? extraSGD(x, "fee") : 0;
+    catTot[x.cat] = (catTot[x.cat] || 0) + (Number(x.amount) || 0) - sh - fe; if (sh) catTot.shipping = (catTot.shipping || 0) + sh; if (fe) catTot.admin = (catTot.admin || 0) + fe; });
+  const byCat = Object.entries(EXP_CAT).map(([k,l]) => [l, Math.round((catTot[k] || 0) * 100) / 100]).filter(([,v]) => v > 0);
   const tab = tabBalance();
   return `<section>
     <div class="sec-head"><h2>Expenses ${tally(expEntries(list).length, expEntries(S.expenses).length, "expense", "expenses")}</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="excel">Excel</button>${addBtn("newExp","Add expense")}</div></div>
@@ -1177,7 +1185,7 @@ function expenseForm(x, preset){
   const srcOpts = `<option value="">Not a stock order</option>`
     + (S.links.length ? `<optgroup label="Wishlist / supplier links">${[...S.links].sort((a,b)=>(a.title||"").localeCompare(b.title||"")).map(l=>`<option value="link:${l.id}" ${"link:"+l.id===curSrc?"selected":""}>${esc(l.title)}${l.shop?" — "+esc(l.shop):""}</option>`).join("")}</optgroup>` : "")
     + (S.items.length ? `<optgroup label="Stock items">${[...S.items].filter(i => !i.dead || "item:"+i.id === curSrc).sort((a,b)=>a.name.localeCompare(b.name)).map(i=>`<option value="item:${i.id}" ${"item:"+i.id===curSrc?"selected":""}>${esc(i.name)}</option>`).join("")}</optgroup>` : "");
-  const listPrice = e.listPrice ?? (e.origAmount != null ? Number(e.origAmount) + Number(e.discount || 0) : e.amount ?? "");
+  const listPrice = (x && hasExtras(x) && x.rPrice != null) ? x.rPrice : e.listPrice ?? (e.origAmount != null ? Number(e.origAmount) + Number(e.discount || 0) : e.amount ?? "");
   const tgt = x ? stockTarget(x) : {};
   openSheet(`<h2>${x ? "Edit expense" : preset ? "Log a purchase" : "Add expense"}</h2>
     <form>
@@ -1186,7 +1194,7 @@ function expenseForm(x, preset){
         <label class="f">Date<input name="date" type="date" required value="${esc(e.date)}"></label>
         <label class="f">Amount<div class="uin"><input name="amount" type="number" step="0.01" min="0" required inputmode="decimal" value="${listPrice}"><select name="currency" id="expCur" style="width:auto" aria-label="Currency">${curOpts(e.currency||"SGD")}</select></div></label>
       </div>
-      ${!x ? `<div class="grid2">
+      ${!x || !x.receipt ? `<div class="grid2">
         <label class="f">Shipping<input name="ship" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" value="${e.ship || ""}"></label>
         <label class="f">Tax<input name="tax" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" value="${e.tax || ""}"></label>
       </div>
@@ -1252,23 +1260,17 @@ function expenseForm(x, preset){
         if (data.split.length) data.qty = Math.round(data.split.reduce((a, v) => a + v.qty, 0) * 10000) / 10000;
       }
       const xs = {ship: numOrNull(fd.get("ship")) || 0, tax: numOrNull(fd.get("tax")) || 0, fee: numOrNull(fd.get("fee")) || 0, disc: numOrNull(fd.get("sdisc")) || 0};
-      const hasExtra = !x && (xs.ship || xs.tax || xs.fee || xs.disc);
-      if (hasExtra) {
-        const paid = Math.max(0, Math.round((net + xs.tax - xs.disc) * 100) / 100);
-        const parts = [xs.tax ? `tax ${fmtCur(xs.tax, cur)}` : "", xs.disc ? `discount −${fmtCur(xs.disc, cur)}` : ""].filter(Boolean);
-        Object.assign(data, {receipt: S.db.collection("expenses").doc().id, rKind: "item", rPrice: net, rTax: xs.tax, rDisc: xs.disc, listPrice: paid, origAmount: paid, amount: Math.round(paid * rate * 100) / 100,
-          receiptNote: `${fmtCur(net, cur)} on the receipt${parts.length ? " + " + parts.join(", ") : ""}`});
+      const hasExtra = !(x && x.receipt) && !!(xs.ship || xs.tax || xs.fee || xs.disc);
+      if (!(x && x.receipt)) {
+        // shipping, tax, fee and discount stay inside this one expense (not separate lines)
+        const paid = Math.max(0, Math.round((net + xs.ship + xs.tax + xs.fee - xs.disc) * 100) / 100);
+        Object.assign(data, hasExtra ? {rPrice: net, ship: xs.ship, tax: xs.tax, fee: xs.fee, sdisc: xs.disc, listPrice: paid, origAmount: paid, amount: Math.round(paid * rate * 100) / 100}
+          : {rPrice: null, ship: 0, tax: 0, fee: 0, sdisc: 0});
       }
       let id;
       if (x) { id = x.id; await S.db.collection("expenses").doc(id).update({...data, ...stamp()});
         const pushed = await expenseToProduct(x, data); if (pushed.length) toast(`Saved. Also updated the ${pushed.join(", ")} on the link / stock item`); }
       else { const r = S.db.collection("expenses").doc(); id = r.id; await r.set({...data, by:S.me, createdAt:Date.now()}); }
-      if (hasExtra) {
-        const base = {date: data.date, currency: cur, rate, who: data.who, pay: data.pay, shop: data.shop, event: data.event, notes: data.notes, photo: data.photo, receipt: data.receipt, rTax: xs.tax, rDisc: xs.disc,
-          discount: 0, discountFor: "", finish: "", karat: "", split: [], qty: null, unit: "pcs", linkId: "", itemId: "", delivered: false, by: S.me, createdAt: Date.now()};
-        if (xs.ship) await S.db.collection("expenses").doc().set({...base, rKind: "ship", desc: `Shipping${data.shop ? " – " + data.shop : ""}`, cat: "shipping", listPrice: xs.ship, origAmount: xs.ship, amount: Math.round(xs.ship * rate * 100) / 100, receiptNote: "Shipping for this order"});
-        if (xs.fee) await S.db.collection("expenses").doc().set({...base, rKind: "fee", desc: `Transaction fee${data.shop ? " – " + data.shop : ""}`, cat: "admin", listPrice: xs.fee, origAmount: xs.fee, amount: Math.round(xs.fee * rate * 100) / 100, receiptNote: "Transaction fee for this order"});
-      }
       let res = null;
       if (!delivered && fd.get("delivered") && data.qty) res = await deliver(id);
       toast(res ? (res.made ? "Saved and added to Stock as a new item" : "Saved and added to stock") : data.qty && (data.linkId || data.itemId) && !delivered ? "Saved. Mark it delivered when it arrives" : x ? "Expense updated" : "Expense saved");
@@ -1476,6 +1478,7 @@ function receiptForm(preset){
       let left = Math.round(extra * 100) / 100;
       lines.forEach((l, i) => { const sh = i === lines.length - 1 ? left : Math.round(extra * (sub ? l.price / sub : 1 / lines.length) * 100) / 100; l.share = sh; left = Math.round((left - sh) * 100) / 100; l.paid = Math.max(0, Math.round((l.price + sh) * 100) / 100); });
       const rid = pr.editId || S.db.collection("expenses").doc().id;
+      const one = lines.length === 1;   // a single item keeps its shipping, tax, fee and discount inside itself
       const old = pr.editId ? S.expenses.filter(x => x.receipt === rid) : [];
       const kindOf = x => x.rKind || (x.cat === "shipping" && /for this (order|receipt)/.test(x.receiptNote || "") ? "ship" : /^Transaction fee/.test(x.desc || "") ? "fee" : "item");
       const base = {date: fd.get("date"), currency: cur, rate, who: fd.get("who") || "", pay: fd.get("pay"), shop: (fd.get("shop") || "").trim(),
@@ -1489,6 +1492,9 @@ function receiptForm(preset){
           photo, finish: link?.finish || "", karat: link?.karat || "",
           linkId: link ? link.id : "", itemId: item && !link ? item.id : "", qty: (link || item) ? (l.qty || null) : l.qty, unit: item && !isLen(item.unit) ? (item.unit || "pcs") : (l.unit || "pcs"), delivered: false,
           rKind: "item", rPrice: l.price, by: S.me, createdAt: Date.now()};
+        if (one) { const tot = Math.max(0, Math.round((l.price + ship + tax + fee - disc) * 100) / 100), ext = !!(ship || tax || fee || disc);
+          Object.assign(data, {receipt: "", rKind: "", rTax: 0, rDisc: 0, receiptNote: "", ship, tax, fee, sdisc: disc, rPrice: ext ? l.price : null,
+            listPrice: tot, origAmount: tot, amount: Math.round(tot * rate * 100) / 100}); }
         const ex = l.id ? old.find(x => x.id === l.id) : null;
         if (ex) {
           Object.assign(data, {by: ex.by || data.by, createdAt: ex.createdAt || data.createdAt});
@@ -1501,14 +1507,14 @@ function receiptForm(preset){
       const keep = new Set(ids.map(([id]) => id));
       for (const x of old) if (kindOf(x) === "item" && !keep.has(x.id)) await S.db.collection("expenses").doc(x.id).delete();
       const oldShip = old.find(x => kindOf(x) === "ship"), oldFee = old.find(x => kindOf(x) === "fee");
-      if (oldShip && !ship) await S.db.collection("expenses").doc(oldShip.id).delete();
-      if (oldFee && !fee) await S.db.collection("expenses").doc(oldFee.id).delete();
-      if (ship) {
+      if (oldShip && (!ship || one)) await S.db.collection("expenses").doc(oldShip.id).delete();
+      if (oldFee && (!fee || one)) await S.db.collection("expenses").doc(oldFee.id).delete();
+      if (ship && !one) {
         const r = S.db.collection("expenses").doc(oldShip ? oldShip.id : undefined);
         await r.set({...base, rKind: "ship", ...(oldShip ? {by: oldShip.by, createdAt: oldShip.createdAt} : {}), desc: `Shipping${base.shop ? " – " + base.shop : ""}`, cat: "shipping", listPrice: ship, origAmount: ship, amount: Math.round(ship * rate * 100) / 100,
           receiptNote: "Shipping for this order", photo, qty: null, unit: "pcs", linkId: "", itemId: "", delivered: false, by: S.me, createdAt: Date.now()});
       }
-      if (fee) {
+      if (fee && !one) {
         const r = S.db.collection("expenses").doc(oldFee ? oldFee.id : undefined);
         await r.set({...base, rKind: "fee", ...(oldFee ? {by: oldFee.by, createdAt: oldFee.createdAt} : {}), desc: `Transaction fee${base.shop ? " – " + base.shop : ""}`, cat: "admin", listPrice: fee, origAmount: fee, amount: Math.round(fee * rate * 100) / 100,
           receiptNote: "Transaction fee for this order", photo, qty: null, unit: "pcs", linkId: "", itemId: "", delivered: false, by: S.me, createdAt: Date.now()});
@@ -2700,6 +2706,29 @@ async function clearProductPhotosFromExpenses(){
     if (n) logAct(`moved ${n} product photo${n === 1 ? "" : "s"} off expenses (expense photos are for receipts; product photos stay on links and stock)`);
   } catch(e) {}
 }
+// one-time: orders with just one item become a single expense, with its shipping / fee kept inside it
+async function mergeSingleItemOrders(){
+  try {
+    const f = await S.db.doc("config/fixes").get(); if (f.exists && f.data()?.singleOrders1) return;
+    const kindOf = x => x.rKind || (x.cat === "shipping" && /for this (order|receipt)/.test(x.receiptNote || "") ? "ship" : /^Transaction fee/.test(x.desc || "") ? "fee" : "item");
+    const groups = {}; S.expenses.filter(x => x.receipt).forEach(x => (groups[x.receipt] ||= []).push(x));
+    let n = 0;
+    for (const g of Object.values(groups)) {
+      const items = g.filter(x => kindOf(x) === "item"); if (items.length !== 1) continue;
+      const it = items[0], sh = g.find(x => kindOf(x) === "ship"), fe = g.find(x => kindOf(x) === "fee");
+      const o = x => x ? Number(x.origAmount ?? x.listPrice ?? x.amount) || 0 : 0;
+      const ship = o(sh), fee = o(fe), tax = Number(it.rTax) || 0, sdisc = Number(it.rDisc) || 0;
+      const price = it.rPrice != null ? Number(it.rPrice) : Math.round((o(it) - tax + sdisc) * 100) / 100;
+      const tot = Math.round((o(it) + ship + fee) * 100) / 100;
+      await S.db.collection("expenses").doc(it.id).update({receipt: "", rKind: "", rTax: 0, rDisc: 0, receiptNote: "", ship, tax, fee, sdisc, rPrice: price,
+        listPrice: tot, origAmount: tot, amount: Math.round(((Number(it.amount) || 0) + (sh ? Number(sh.amount) || 0 : 0) + (fe ? Number(fe.amount) || 0 : 0)) * 100) / 100});
+      for (const x of g) if (x.id !== it.id) await S.db.collection("expenses").doc(x.id).delete();
+      n++;
+    }
+    await S.db.doc("config/fixes").set({...(f.exists ? f.data() : {}), singleOrders1: Date.now()});
+    if (n) logAct(`merged ${n} single-item order${n === 1 ? "" : "s"} back into one expense each (shipping and fees kept inside)`);
+  } catch(e) {}
+}
 async function migrateMetals(){
   for (const [col, list] of [["items", S.items], ["links", S.links]]) {
     for (const x of [...list]) {
@@ -2752,7 +2781,7 @@ async function start(sb, session){
       S[k] = snap.docs.map(d => ({id:d.id, ...d.data()}));
       S.loaded[k] = true;
       if (Object.values(S.loaded).every(Boolean)) { clearTimeout(timer); if (S.canWrite) setStatus(""); }
-      if (!S.migrated && S.canWrite && S.loaded.items && S.loaded.links) { S.migrated = true; migrateMetals().then(fixLinkCosts).then(() => S.loaded.expenses ? clearProductPhotosFromExpenses() : null); }
+      if (!S.migrated && S.canWrite && S.loaded.items && S.loaded.links && S.loaded.expenses) { S.migrated = true; migrateMetals().then(fixLinkCosts).then(clearProductPhotosFromExpenses).then(mergeSingleItemOrders); }
       render();
     }, () => { S.loaded[k] = true; clearTimeout(timer); setStatus("Couldn't load some data. Close the app and open it again."); render(); });
   }
