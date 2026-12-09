@@ -693,7 +693,7 @@ function expRow(x, inOrder){
   const disc = Number(x.discount) > 0 ? `Saved ${fmtCur(x.discount, x.currency)}${x.discountFor ? " (" + x.discountFor + ")" : ""}` : "";
   return `<div class="row clickable" data-a="editExp" data-id="${x.id}" role="button" tabindex="0">
     ${(() => { const pp = link?.photo || item?.photo || ""; return pp ? thumb(pp, "", x.desc || "item") : x.photo ? thumb(x.photo, "", "receipt") : ""; })()}
-    <div class="main"><div class="title">${esc(x.desc || EXP_CAT[x.cat] || "Expense")} ${x.event && !inOrder ? `<span class="pill fin">${esc(x.event)}</span> ` : ""}${x.receipt && !inOrder ? `<span class="pill uncounted">Multi-item order</span> ` : ""}${pend ? `<span class="pill low">Waiting for delivery</span>` : ""}</div><div class="sub">${sub}</div>
+    <div class="main"><div class="title">${esc(x.desc || EXP_CAT[x.cat] || "Expense")} ${x.event && !inOrder ? `<span class="pill fin">${esc(x.event)}</span> ` : ""}${x.receipt && !inOrder ? `<span class="pill uncounted">Part of an order</span> ` : ""}${pend ? `<span class="pill low">Waiting for delivery</span>` : ""}</div><div class="sub">${sub}</div>
       ${stockLine ? `<div class="sub">${esc(stockLine)}</div>` : ""}${x.receipt ? (inOrder ? (x.receiptNote && !/for this order$/.test(x.receiptNote) ? `<div class="sub">${esc(x.receiptNote)}</div>` : "") : (() => { const g = S.expenses.filter(e => e.receipt === x.receipt); return `<div class="sub">${esc(`${x.receiptNote ? x.receiptNote + " · " : ""}order total ${money(sumAmt(g))} (${g.length} line${g.length === 1 ? "" : "s"})`)}</div>`; })()) : ""}${x.notes ? `<div class="sub multi">${esc(x.notes)}</div>` : ""}${x.photo && (link?.photo || item?.photo) ? `<div><button type="button" class="btn small ghost" data-a="viewPhoto" data-photo="${esc(x.photo)}">View receipt</button></div>` : ""}${disc ? `<div class="sub">${esc(disc)}</div>` : ""}
       ${pend && S.canWrite ? `<div><button type="button" class="btn small" data-a="deliver" data-id="${x.id}">Mark delivered</button></div>` : ""}</div>
     <div class="end" style="flex-direction:column;align-items:flex-end;gap:2px"><span class="money">${money(x.amount)}</span>${x.currency && x.currency !== "SGD" ? `<span class="sub num">${esc(fmtCur(x.origAmount, x.currency))}</span>` : ""}</div>
@@ -1167,7 +1167,7 @@ function expenseForm(x, preset){
   const tgt = x ? stockTarget(x) : {};
   openSheet(`<h2>${x ? "Edit expense" : preset ? "Log a purchase" : "Add expense"}</h2>
     <form>
-      ${!x ? `<p class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Several items in this order? <button type="button" class="btn small" data-a="toReceipt">Add more items</button></p>` : ""}
+      ${!x ? `<p class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">More items, or shipping, tax or fees? <button type="button" class="btn small" data-a="toReceipt">Add items / shipping</button></p>` : ""}
       <div class="grid2">
         <label class="f">Date<input name="date" type="date" required value="${esc(e.date)}"></label>
         <label class="f">Amount<div class="uin"><input name="amount" type="number" step="0.01" min="0" required inputmode="decimal" value="${listPrice}"><select name="currency" id="expCur" style="width:auto" aria-label="Currency">${curOpts(e.currency||"SGD")}</select></div></label>
@@ -1340,7 +1340,7 @@ function receiptForm(preset){
   openSheet(`<h2>${esc(pr.title || "Add expense")}</h2>
     <form>
       <p class="note">Add each item and its price, then shipping, tax, transaction fee and discount at the bottom, as on the receipt.</p>
-      <p class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Just one item? <button type="button" class="btn small" data-a="toSingle">Single-item form</button></p>
+      <p class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">One item with shipping, tax or fees? Use this form with one row. Just one item and nothing else? <button type="button" class="btn small" data-a="toSingle">Simple form</button></p>
       <div class="grid2">
         <label class="f">Date<input name="date" type="date" required value="${esc(pr.date || today())}"></label>
         <label class="f">Shop / supplier<input name="shop" value="${esc(pr.shop)}" placeholder="e.g. Taobao, Etsy shop name"></label>
