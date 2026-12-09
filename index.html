@@ -179,6 +179,9 @@ a.ext{color:var(--ink);font-weight:600;text-decoration:underline;text-decoration
 .sheet .actions{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:4px}
 .sheet .actions .r{display:flex;gap:8px;margin-left:auto}
 .usedrow{display:grid;grid-template-columns:1fr 116px 34px;gap:8px;align-items:center}
+.rline{border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;background:var(--sunk)}
+.rgrid{display:grid;grid-template-columns:1fr 96px 34px;gap:6px;align-items:center}
+.rgrid3{display:grid;grid-template-columns:80px 1fr 1fr;gap:6px}
 .uin{display:flex;align-items:center;gap:5px}
 .uin .u{font-size:.78rem;color:var(--muted);font-weight:600;min-width:24px}
 .uin input{flex:1 1 auto;min-width:0}
@@ -677,8 +680,8 @@ function expRow(x){
   const disc = Number(x.discount) > 0 ? `Saved ${fmtCur(x.discount, x.currency)}${x.discountFor ? " (" + x.discountFor + ")" : ""}` : "";
   return `<div class="row clickable" data-a="editExp" data-id="${x.id}" role="button" tabindex="0">
     ${x.photo ? thumb(x.photo, "", "receipt") : ""}
-    <div class="main"><div class="title">${esc(x.desc || EXP_CAT[x.cat] || "Expense")} ${x.event ? `<span class="pill fin">${esc(x.event)}</span> ` : ""}${pend ? `<span class="pill low">Waiting for delivery</span>` : ""}</div><div class="sub">${sub}</div>
-      ${stockLine ? `<div class="sub">${esc(stockLine)}</div>` : ""}${x.notes ? `<div class="sub multi">${esc(x.notes)}</div>` : ""}${disc ? `<div class="sub">${esc(disc)}</div>` : ""}
+    <div class="main"><div class="title">${esc(x.desc || EXP_CAT[x.cat] || "Expense")} ${x.event ? `<span class="pill fin">${esc(x.event)}</span> ` : ""}${x.receipt ? `<span class="pill uncounted">Receipt</span> ` : ""}${pend ? `<span class="pill low">Waiting for delivery</span>` : ""}</div><div class="sub">${sub}</div>
+      ${stockLine ? `<div class="sub">${esc(stockLine)}</div>` : ""}${x.receipt ? (() => { const g = S.expenses.filter(e => e.receipt === x.receipt); return `<div class="sub">${esc(`${x.receiptNote ? x.receiptNote + " · " : ""}receipt total ${money(sumAmt(g))} (${g.length} line${g.length === 1 ? "" : "s"})`)}</div>`; })() : ""}${x.notes ? `<div class="sub multi">${esc(x.notes)}</div>` : ""}${disc ? `<div class="sub">${esc(disc)}</div>` : ""}
       ${pend && S.canWrite ? `<div><button type="button" class="btn small" data-a="deliver" data-id="${x.id}">Mark delivered</button></div>` : ""}</div>
     <div class="end" style="flex-direction:column;align-items:flex-end;gap:2px"><span class="money">${money(x.amount)}</span>${x.currency && x.currency !== "SGD" ? `<span class="sub num">${esc(fmtCur(x.origAmount, x.currency))}</span>` : ""}</div>
   </div>`;
@@ -749,7 +752,7 @@ function vExpenses(){
   const byCat = Object.entries(EXP_CAT).map(([k,l]) => [l, sumAmt(list.filter(x=>x.cat===k))]).filter(([,v]) => v > 0);
   const tab = tabBalance();
   return `<section>
-    <div class="sec-head"><h2>Expenses ${tally(list.length, S.expenses.length, "expense", "expenses")}</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="excel">Excel</button>${addBtn("newExp","Add expense")}</div></div>
+    <div class="sec-head"><h2>Expenses ${tally(list.length, S.expenses.length, "expense", "expenses")}</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="excel">Excel</button>${S.canWrite ? `<button class="btn" data-a="newReceipt">+ Receipt (many items)</button>` : ""}${addBtn("newExp","Add expense")}</div></div>
     ${S.expenses.length || S.settle.length ? tabBox(tab) : ""}
     ${(() => { const p = S.expenses.filter(isPending).sort(bySaleDesc); return p.length ? `<h3>Waiting for delivery</h3><div class="list">${p.map(expRow).join("")}</div><h3>All expenses</h3>` : ""; })()}
     <span class="searchwrap"><input id="eq" type="search" placeholder="Search expenses, e.g. chain, Taobao, welder, Valerie" value="${esc(S.eq || "")}" aria-label="Search expenses"><button type="button" class="clearq" aria-label="Clear search" ${(S.eq) ? "" : "hidden"}>×</button></span>
@@ -885,6 +888,8 @@ function openSheet(html, onSubmit, onReady){
 function closeSheet(){ $("#sheetRoot").innerHTML = ""; }
 function writeError(err){
   if (err && err.code === "same") return "Pick two different people.";
+  if (err && err.code === "receipt-empty") return "Add at least one item with a price.";
+  if (err && err.code === "receipt-rate") return "Couldn't get the exchange rate. Type the rate in and save again.";
   if (err && err.code === "fx") return "Couldn't get the exchange rate. Type the rate in and save again.";
   if (err && err.code === "invalid_argument") { S.canWrite = false; render(); return "This login isn't allowed to make changes. Check the members list in Supabase."; }
   if (err && err.code === "quota_exceeded") return "Storage is full. Delete old entries and try again.";
@@ -1263,6 +1268,131 @@ function expenseForm(x, preset){
         attachSearch({sel: srcSel, q: form.querySelector("#expSrcQ"), hint: form.querySelector("#expSrcHint"), also: form.querySelector("[name=desc]"), list: all, empty: "Not a stock order"});
       }
       bindDelete(form, async () => { await S.db.collection("expenses").doc(x.id).delete(); toast("Expense deleted"); logAct(`deleted an expense: ${x.desc}, ${money(x.amount)}`); });
+    });
+}
+
+// One receipt, several items: each item is saved as its own expense (so stock orders still work),
+// shipping as one Shipping expense, and tax / discount shared across the items by price.
+function receiptForm(){
+  const srcList = () => [...S.links].sort((a,b)=>(b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (a.title||"").localeCompare(b.title||""))
+    .map(l => ({v:"link:"+l.id, g: l.fav ? "★ Favourites" : "Wishlist / supplier links", t:(l.fav ? "★ " : "") + l.title + (l.shop ? " — " + l.shop : ""), fav: !!l.fav}))
+    .concat([...S.items].filter(i => !i.dead).sort((a,b)=>a.name.localeCompare(b.name)).map(i => ({v:"item:"+i.id, g:"Stock items", t:i.name})));
+  const lineHtml = () => `<div class="rline">
+      <div class="rgrid"><input name="rDesc" placeholder="Item, e.g. 14K GF cable chain" aria-label="Item"><input name="rPrice" type="number" step="0.01" min="0" inputmode="decimal" placeholder="price" aria-label="Price for this line"><button type="button" class="btn small ghost" data-a="rmLine" aria-label="Remove item">✕</button></div>
+      <select name="rSrc" aria-label="Stock link"></select>
+      <div class="rgrid3"><input name="rQty" type="number" step="any" min="0" inputmode="decimal" placeholder="qty" aria-label="Quantity"><select name="rUnit" aria-label="Unit">${opt({pcs:"pcs",m:"metres (m)",cm:"cm",ft:"feet (ft)",inch:"inches",set:"sets",pack:"packs"}, "pcs")}</select><select name="rCat" aria-label="Type">${opt(EXP_CAT, "stock")}</select></div>
+    </div>`;
+  openSheet(`<h2>Log a receipt</h2>
+    <form>
+      <p class="note">For one order with several items. List each item and its price as on the receipt, then shipping, tax and discount at the bottom.</p>
+      <div class="grid2">
+        <label class="f">Date<input name="date" type="date" required value="${today()}"></label>
+        <label class="f">Shop / supplier<input name="shop" placeholder="e.g. Taobao, Etsy shop name"></label>
+      </div>
+      <div class="grid2">
+        <label class="f">Currency<select name="currency" id="rcCur">${curOpts("SGD")}</select></label>
+        <label class="f" id="rcFxBox" hidden>1 <span id="rcFxCur"></span> = SGD<input name="rate" id="rcRate" type="number" step="any" min="0" inputmode="decimal"></label>
+      </div>
+      <p class="note" id="rcFxNote"></p>
+      <div class="f">Items
+        <div id="rcLines" style="display:flex;flex-direction:column;gap:10px">${lineHtml()}${lineHtml()}</div>
+        <div><button type="button" class="btn small" data-a="addLine">+ Add item</button></div>
+        <span style="font-weight:400">Price = what that line cost on the receipt (all pieces together). Pick a link or stock item to have it go into stock when delivered.</span>
+      </div>
+      <div class="grid3">
+        <label class="f">Shipping<input name="ship" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"></label>
+        <label class="f">Tax<input name="tax" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"></label>
+        <label class="f">Discount<input name="disc" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"></label>
+      </div>
+      <div class="settle num" id="rcSum" style="gap:2px"></div>
+      <div class="grid2">
+        <label class="f">Paid by<select name="who">${PAYERS.map(p=>`<option ${p===S.who?"selected":""}>${p}</option>`).join("")}</select></label>
+        <label class="f">Payment<select name="pay">${PAY.map(p=>`<option>${p}</option>`).join("")}</select></label>
+      </div>
+      <label class="f">Event<input name="event" list="rcEventList" placeholder="optional" autocomplete="off"></label>
+      <datalist id="rcEventList">${eventNames().map(n => `<option value="${esc(n)}">`).join("")}</datalist>
+      <label class="keep"><input type="checkbox" name="delivered"> Already delivered (add the stock items to stock now)</label>
+      ${photoField("")}
+      <label class="f">Notes<textarea name="notes" rows="2" placeholder="optional, e.g. order number"></textarea></label>
+      <div class="actions"><span></span><div class="r"><button type="button" class="btn" data-a="closeSheet">Cancel</button><button class="btn primary" type="submit">Save receipt</button></div></div>
+    </form>`, async fd => {
+      const descs = fd.getAll("rDesc"), prices = fd.getAll("rPrice"), srcs = fd.getAll("rSrc"), qtys = fd.getAll("rQty"), units = fd.getAll("rUnit"), cats = fd.getAll("rCat");
+      const lines = descs.map((d, i) => ({desc: String(d).trim(), price: numOrNull(prices[i]), src: srcs[i], qty: numOrNull(qtys[i]), unit: units[i], cat: cats[i]}))
+        .filter(l => l.desc && l.price != null);
+      if (!lines.length) throw {code: "receipt-empty"};
+      const cur = fd.get("currency") || "SGD";
+      let rate = 1;
+      if (cur !== "SGD") { rate = numOrNull(fd.get("rate")); if (!rate) { try { rate = await getRate(cur, fd.get("date")); } catch(e) { throw {code: "receipt-rate"}; } } }
+      const ship = numOrNull(fd.get("ship")) || 0, tax = numOrNull(fd.get("tax")) || 0, disc = numOrNull(fd.get("disc")) || 0;
+      const sub = lines.reduce((a, l) => a + l.price, 0), extra = tax - disc;
+      // share tax and discount by price; the last line takes the rounding so the receipt adds up exactly
+      let left = Math.round(extra * 100) / 100;
+      lines.forEach((l, i) => { const sh = i === lines.length - 1 ? left : Math.round(extra * (sub ? l.price / sub : 1 / lines.length) * 100) / 100; l.share = sh; left = Math.round((left - sh) * 100) / 100; l.paid = Math.max(0, Math.round((l.price + sh) * 100) / 100); });
+      const rid = S.db.collection("expenses").doc().id;
+      const base = {date: fd.get("date"), currency: cur, rate, who: fd.get("who") || "", pay: fd.get("pay"), shop: (fd.get("shop") || "").trim(),
+        event: matchEvent(fd.get("event")), notes: (fd.get("notes") || "").trim(), receipt: rid, discount: 0, discountFor: "", finish: "", karat: "", split: []};
+      const photo = fd.get("photo") || "", ids = [];
+      for (const l of lines) {
+        const {link, item} = resolveSrc(l.src);
+        const parts = [tax ? `tax ${fmtCur(sub ? tax * l.price / sub : tax / lines.length, cur)}` : "", disc ? `discount −${fmtCur(sub ? disc * l.price / sub : disc / lines.length, cur)}` : ""].filter(Boolean);
+        const data = {...base, desc: l.desc, cat: link || item ? "stock" : l.cat, listPrice: l.paid, origAmount: l.paid, amount: Math.round(l.paid * rate * 100) / 100,
+          receiptNote: `${fmtCur(l.price, cur)} on the receipt${parts.length ? " + share of " + parts.join(", ") : ""}`,
+          photo: photo || link?.photo || "", finish: link?.finish || "", karat: link?.karat || "",
+          linkId: link ? link.id : "", itemId: item && !link ? item.id : "", qty: (link || item) ? (l.qty || null) : l.qty, unit: item && !isLen(item.unit) ? (item.unit || "pcs") : (l.unit || "pcs"), delivered: false,
+          by: S.me, createdAt: Date.now()};
+        const r = S.db.collection("expenses").doc(); await r.set(data); ids.push([r.id, data]);
+      }
+      if (ship) {
+        const r = S.db.collection("expenses").doc();
+        await r.set({...base, desc: `Shipping${base.shop ? " – " + base.shop : ""}`, cat: "shipping", listPrice: ship, origAmount: ship, amount: Math.round(ship * rate * 100) / 100,
+          receiptNote: "Shipping for this receipt", photo, qty: null, unit: "pcs", linkId: "", itemId: "", delivered: false, by: S.me, createdAt: Date.now()});
+      }
+      let added = 0;
+      if (fd.get("delivered")) for (const [id, d] of ids) if (d.qty && (d.linkId || d.itemId)) { if (await deliver(id)) added++; }
+      const total = sub + ship + tax - disc;
+      toast(`Receipt saved: ${lines.length} item${lines.length === 1 ? "" : "s"}${ship ? " + shipping" : ""}, ${fmtCur(total, cur)}${added ? `. ${added} added to stock` : ""}`);
+      logAct(`logged a receipt${base.shop ? " from " + base.shop : ""}: ${lines.length} item${lines.length === 1 ? "" : "s"}, ${money(Math.round(total * rate * 100) / 100)}`);
+    }, form => {
+      bindPhoto(form);
+      const linesBox = form.querySelector("#rcLines"), curSel = form.querySelector("#rcCur"), rateIn = form.querySelector("#rcRate"), fxBox = form.querySelector("#rcFxBox"), fxNote = form.querySelector("#rcFxNote"), sumBox = form.querySelector("#rcSum");
+      const num = n => numOrNull(form.querySelector(`[name=${n}]`).value) || 0;
+      const summary = () => {
+        const c = curSel.value, prices = [...form.querySelectorAll("[name=rPrice]")].map(e => numOrNull(e.value) || 0), sub = prices.reduce((a, b) => a + b, 0);
+        const total = sub + num("ship") + num("tax") - num("disc"), r = numOrNull(rateIn.value);
+        sumBox.innerHTML = `<span>Items ${esc(fmtCur(sub, c))}${num("ship") ? ` · shipping ${esc(fmtCur(num("ship"), c))}` : ""}${num("tax") ? ` · tax ${esc(fmtCur(num("tax"), c))}` : ""}${num("disc") ? ` · discount −${esc(fmtCur(num("disc"), c))}` : ""}</span>
+          <b style="font-size:1.02rem">Total ${esc(fmtCur(total, c))}${c !== "SGD" && r ? ` = ${esc(money(total * r))}` : ""}</b><span class="note">Check this matches the receipt.</span>`;
+      };
+      const fetchFx = async () => {
+        const c = curSel.value; fxBox.hidden = c === "SGD"; form.querySelector("#rcFxCur").textContent = c;
+        if (c === "SGD") { fxNote.textContent = ""; return summary(); }
+        if (rateIn.dataset.manual === "1") return summary();
+        fxNote.textContent = "Getting the exchange rate…";
+        try { rateIn.value = await getRate(c, form.querySelector("[name=date]").value); fxNote.textContent = "European Central Bank rate for that date. You can change it to match your bank statement."; }
+        catch(e) { rateIn.value = ""; fxNote.textContent = `Couldn't get the rate. Type how many SGD 1 ${c} cost.`; }
+        summary();
+      };
+      curSel.addEventListener("change", () => { delete rateIn.dataset.manual; fetchFx(); });
+      form.querySelector("[name=date]").addEventListener("change", fetchFx);
+      rateIn.addEventListener("input", () => { rateIn.dataset.manual = "1"; summary(); });
+      const setupLine = row => {
+        const sel = row.querySelector("[name=rSrc]"), d = row.querySelector("[name=rDesc]"), unit = row.querySelector("[name=rUnit]"), cat = row.querySelector("[name=rCat]");
+        attachSearch({sel, q: d, list: srcList(), empty: "Not for stock (or no link yet)"});
+        sel.addEventListener("change", () => {
+          const {link, item} = resolveSrc(sel.value); if (!link && !item) return;
+          d.value = link ? link.title : item.name; cat.value = "stock";
+          unit.value = item ? (item.unit || "pcs") : (linkCat(link) === "chain" ? "m" : "pcs");
+          if (link && link.priceCur && link.priceCur !== "SGD" && curSel.value === "SGD" && ![...form.querySelectorAll("[name=rPrice]")].some(e => e.value)) { curSel.value = link.priceCur; fetchFx(); }
+          if (link && !form.querySelector("[name=shop]").value) form.querySelector("[name=shop]").value = link.shop || host(link.url) || "";
+        });
+      };
+      linesBox.querySelectorAll(".rline").forEach(setupLine);
+      form.addEventListener("click", ev => {
+        const t = ev.target.closest("[data-a]"); if (!t) return;
+        if (t.dataset.a === "addLine") { linesBox.insertAdjacentHTML("beforeend", lineHtml()); setupLine(linesBox.lastElementChild); linesBox.lastElementChild.querySelector("input").focus(); }
+        if (t.dataset.a === "rmLine") { if (linesBox.children.length > 1) t.closest(".rline").remove(); summary(); }
+      });
+      form.addEventListener("input", summary);
+      summary();
     });
 }
 
@@ -2067,6 +2197,7 @@ document.addEventListener("click", async ev => {
     case "excel": excelSheet(); break;
     case "lengths": lengthsForm(); break;
     case "newExp": expenseForm(); break;
+    case "newReceipt": receiptForm(); break;
     case "newPayback": paybackForm(); break;
     case "editPayback": if (S.canWrite) paybackForm(S.settle.find(x => x.id === id)); break;
     case "noRestock": {
