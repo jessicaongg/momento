@@ -182,6 +182,10 @@ a.ext{color:var(--ink);font-weight:600;text-decoration:underline;text-decoration
 .rline{border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;background:var(--sunk)}
 .rgrid{display:grid;grid-template-columns:46px 1fr 86px 34px;gap:6px;align-items:center}
 .rgrid3{display:grid;grid-template-columns:80px 1fr 1fr;gap:6px}
+.stack{display:flex;flex:none}
+.stack .thumb{width:40px;height:40px;border:2px solid var(--surface);cursor:pointer}
+.stack .thumb+.thumb{margin-left:-22px}
+.rc-lines{margin:-2px 0 10px 14px;padding-left:10px;border-left:2px solid var(--line);display:flex;flex-direction:column;gap:6px}
 .sugg{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.08)}
 .sugg-opt{display:flex;gap:8px;align-items:center;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:6px 8px;font:inherit;color:var(--ink);cursor:pointer;min-height:44px}
 .sugg-opt:last-child{border-bottom:0}
@@ -317,7 +321,7 @@ const DEFAULT_LEN = {Bracelet:17, Anklet:24, Necklace:45, Ring:6, "Bottle keycha
 const S = {
   items:[], sales:[], links:[], shop:[], activity:[], expenses:[], deadstock:[], settle:[], who:"",
   loaded:{items:false,sales:false,links:false,shop:false,activity:false,expenses:false,deadstock:false,settle:false},
-  ef:{month:"all",cat:"all",who:"all",event:"all"},
+  ef:{month:"all",cat:"all",who:"all",event:"all"}, openRc:new Set(),
   tab:"overview", f:{cat:"all",metal:"all",line:"all",q:""}, sf:{month:"all",line:"all",who:"all",event:"all"},
   canWrite:true, me:null, names:{}, db:null, user:null, lengths:{...DEFAULT_LEN}
 };
@@ -676,10 +680,11 @@ const splitText = sp => (sp || []).map(x => `${x.colour} ${x.qty}`).join(", ");
 // Events (markets, pop-ups…): free text, matched to an existing name ignoring case and spacing
 const eventNames = () => [...new Set([...S.expenses, ...S.sales].map(x => (x.event || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 const matchEvent = v => { const t = String(v || "").trim().replace(/\s+/g, " "); if (!t) return ""; return eventNames().find(n => n.toLowerCase() === t.toLowerCase()) || t; };
-function expRow(x){
+function expRow(x, inOrder){
+  if (typeof inOrder !== "boolean") inOrder = false;
   const {link, item} = stockTarget(x);
   const pend = isPending(x);
-  const sub = [fmtDate(x.date), EXP_CAT[x.cat], !isBlank(x.karat) ? KARAT[x.karat] : "", !isBlank(x.finish) ? FINISH[x.finish] : "", x.who ? "paid by "+x.who : "", x.pay, x.shop].filter(Boolean).map(esc).join(" · ");
+  const sub = (inOrder ? [EXP_CAT[x.cat]] : [fmtDate(x.date), EXP_CAT[x.cat], !isBlank(x.karat) ? KARAT[x.karat] : "", !isBlank(x.finish) ? FINISH[x.finish] : "", x.who ? "paid by "+x.who : "", x.pay, x.shop]).filter(Boolean).map(esc).join(" · ");
   const splitTxt = splitText(x.split);
   const stockLine = splitTxt && (isDelivered(x) || pend) ? `${isDelivered(x) ? "Added to stock" : "On the way"}: ${splitTxt} (${link?.title || "stock"})`
     : isDelivered(x) && item && x.qty ? `Added to stock: ${fmtQ(item, x.qty)} of ${item.name}`
@@ -688,8 +693,8 @@ function expRow(x){
   const disc = Number(x.discount) > 0 ? `Saved ${fmtCur(x.discount, x.currency)}${x.discountFor ? " (" + x.discountFor + ")" : ""}` : "";
   return `<div class="row clickable" data-a="editExp" data-id="${x.id}" role="button" tabindex="0">
     ${(() => { const pp = link?.photo || item?.photo || ""; return pp ? thumb(pp, "", x.desc || "item") : x.photo ? thumb(x.photo, "", "receipt") : ""; })()}
-    <div class="main"><div class="title">${esc(x.desc || EXP_CAT[x.cat] || "Expense")} ${x.event ? `<span class="pill fin">${esc(x.event)}</span> ` : ""}${x.receipt ? `<span class="pill uncounted">Multi-item order</span> ` : ""}${pend ? `<span class="pill low">Waiting for delivery</span>` : ""}</div><div class="sub">${sub}</div>
-      ${stockLine ? `<div class="sub">${esc(stockLine)}</div>` : ""}${x.receipt ? (() => { const g = S.expenses.filter(e => e.receipt === x.receipt); return `<div class="sub">${esc(`${x.receiptNote ? x.receiptNote + " · " : ""}order total ${money(sumAmt(g))} (${g.length} line${g.length === 1 ? "" : "s"})`)}</div>`; })() : ""}${x.notes ? `<div class="sub multi">${esc(x.notes)}</div>` : ""}${x.photo && (link?.photo || item?.photo) ? `<div><button type="button" class="btn small ghost" data-a="viewPhoto" data-photo="${esc(x.photo)}">View receipt</button></div>` : ""}${disc ? `<div class="sub">${esc(disc)}</div>` : ""}
+    <div class="main"><div class="title">${esc(x.desc || EXP_CAT[x.cat] || "Expense")} ${x.event && !inOrder ? `<span class="pill fin">${esc(x.event)}</span> ` : ""}${x.receipt && !inOrder ? `<span class="pill uncounted">Multi-item order</span> ` : ""}${pend ? `<span class="pill low">Waiting for delivery</span>` : ""}</div><div class="sub">${sub}</div>
+      ${stockLine ? `<div class="sub">${esc(stockLine)}</div>` : ""}${x.receipt ? (inOrder ? (x.receiptNote && !/for this order$/.test(x.receiptNote) ? `<div class="sub">${esc(x.receiptNote)}</div>` : "") : (() => { const g = S.expenses.filter(e => e.receipt === x.receipt); return `<div class="sub">${esc(`${x.receiptNote ? x.receiptNote + " · " : ""}order total ${money(sumAmt(g))} (${g.length} line${g.length === 1 ? "" : "s"})`)}</div>`; })()) : ""}${x.notes ? `<div class="sub multi">${esc(x.notes)}</div>` : ""}${x.photo && (link?.photo || item?.photo) ? `<div><button type="button" class="btn small ghost" data-a="viewPhoto" data-photo="${esc(x.photo)}">View receipt</button></div>` : ""}${disc ? `<div class="sub">${esc(disc)}</div>` : ""}
       ${pend && S.canWrite ? `<div><button type="button" class="btn small" data-a="deliver" data-id="${x.id}">Mark delivered</button></div>` : ""}</div>
     <div class="end" style="flex-direction:column;align-items:flex-end;gap:2px"><span class="money">${money(x.amount)}</span>${x.currency && x.currency !== "SGD" ? `<span class="sub num">${esc(fmtCur(x.origAmount, x.currency))}</span>` : ""}</div>
   </div>`;
@@ -747,6 +752,39 @@ function paybackForm(x){
     }, form => bindDelete(form, async () => { await S.db.collection("settle").doc(x.id).delete(); toast("Payback deleted"); logAct(`deleted a payback: ${x.from} paid ${x.to} ${money(x.amount)}`); }));
 }
 
+// Lines saved from one multi-item purchase share x.receipt: show them as one row (tap to open)
+function expEntries(list){
+  const out = [], seen = new Map();
+  for (const x of list) {
+    if (!x.receipt) { out.push({x}); continue; }
+    if (seen.has(x.receipt)) { seen.get(x.receipt).lines.push(x); continue; }
+    const e = {id: x.receipt, lines: [x]}; seen.set(x.receipt, e); out.push(e);
+  }
+  return out.map(e => e.lines && e.lines.length === 1 ? {x: e.lines[0]} : e);
+}
+function orderRow(e){
+  const extra = x => x.cat === "shipping" || /^Transaction fee/.test(x.desc || "");
+  const lines = [...e.lines].sort((a, b) => (extra(a) ? 1 : 0) - (extra(b) ? 1 : 0) || (a.createdAt || 0) - (b.createdAt || 0)), all = S.expenses.filter(x => x.receipt === e.id), first = lines[0], open = S.openRc.has(e.id);
+  const goods = all.filter(x => !extra(x));
+  const names = goods.map(x => x.desc).filter(Boolean);
+  const pend = all.filter(isPending);
+  const photos = [...new Set(goods.map(x => { const {link, item} = stockTarget(x); return link?.photo || item?.photo || ""; }).filter(Boolean))].slice(0, 3);
+  const shown = sumAmt(lines), total = sumAmt(all);
+  const sub = [fmtDate(first.date), `${goods.length} item${goods.length === 1 ? "" : "s"}${all.some(x => x.cat === "shipping") ? " + shipping" : ""}`, first.who ? "paid by " + first.who : "", first.pay].filter(Boolean).map(esc).join(" · ");
+  return `<div class="row clickable order${open ? " open" : ""}" data-a="toggleRc" data-id="${esc(e.id)}" role="button" tabindex="0" aria-expanded="${open}">
+    ${photos.length ? `<span class="stack">${photos.map(p => `<span class="thumb"><img src="${esc(photoSrc(p))}" alt="" loading="lazy"></span>`).join("")}</span>` : `<span class="thumb empty"><span class="sw none"></span></span>`}
+    <div class="main"><div class="title">${esc(first.shop ? first.shop + " order" : "Order")} ${first.event ? `<span class="pill fin">${esc(first.event)}</span> ` : ""}${pend.length ? `<span class="pill low">${pend.length} waiting for delivery</span>` : ""}</div>
+      <div class="sub">${sub}</div>
+      <div class="sub">${esc(names.slice(0, 3).join(", ") + (names.length > 3 ? ` +${names.length - 3} more` : ""))}</div>
+      ${shown !== total ? `<div class="sub">${esc(`${lines.length} of ${all.length} lines match · order total ${money(total)}`)}</div>` : ""}
+      <div class="sub" style="color:var(--ink);font-weight:600">${open ? "▾ Hide items" : "▸ Show items"}</div></div>
+    <div class="end"><span class="money">${money(shown)}</span></div>
+  </div>
+  ${open ? `<div class="rc-lines">${lines.map(x => expRow(x, true)).join("")}
+    ${pend.length && S.canWrite ? `<div><button type="button" class="btn small" data-a="deliverAll" data-id="${esc(e.id)}">Mark all delivered (${pend.length})</button></div>` : ""}</div>` : ""}`;
+}
+const entryRow = e => e.lines ? orderRow(e) : expRow(e.x);
+
 function vExpenses(){
   const f = S.ef;
   const months = [...new Set(S.expenses.map(x=>monthKey(x.date)))].sort().reverse();
@@ -755,14 +793,15 @@ function vExpenses(){
   const groups = {}; list.forEach(x => (groups[monthKey(x.date)] ||= []).push(x));
   const body = Object.keys(groups).sort().reverse().map(k => {
     const g = groups[k];
-    return `<div class="monthhead"><span>${esc(monthLabel(k))}</span><span class="num">${g.length} item${g.length===1?"":"s"} · ${money(sumAmt(g))}</span></div>` + g.map(expRow).join("");
+    const en = expEntries(g);
+    return `<div class="monthhead"><span>${esc(monthLabel(k))}</span><span class="num">${en.length} expense${en.length===1?"":"s"} · ${money(sumAmt(g))}</span></div>` + en.map(entryRow).join("");
   }).join("");
   const byCat = Object.entries(EXP_CAT).map(([k,l]) => [l, sumAmt(list.filter(x=>x.cat===k))]).filter(([,v]) => v > 0);
   const tab = tabBalance();
   return `<section>
-    <div class="sec-head"><h2>Expenses ${tally(list.length, S.expenses.length, "expense", "expenses")}</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="excel">Excel</button>${addBtn("newExp","Add expense")}</div></div>
+    <div class="sec-head"><h2>Expenses ${tally(expEntries(list).length, expEntries(S.expenses).length, "expense", "expenses")}</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="excel">Excel</button>${addBtn("newExp","Add expense")}</div></div>
     ${S.expenses.length || S.settle.length ? tabBox(tab) : ""}
-    ${(() => { const p = S.expenses.filter(isPending).sort(bySaleDesc); return p.length ? `<h3>Waiting for delivery</h3><div class="list">${p.map(expRow).join("")}</div><h3>All expenses</h3>` : ""; })()}
+    ${(() => { const p = S.expenses.filter(isPending).sort(bySaleDesc); return p.length ? `<h3>Waiting for delivery</h3><div class="list">${expEntries(p).map(entryRow).join("")}</div><h3>All expenses</h3>` : ""; })()}
     <span class="searchwrap"><input id="eq" type="search" placeholder="Search expenses, e.g. chain, Taobao, welder, Valerie" value="${esc(S.eq || "")}" aria-label="Search expenses"><button type="button" class="clearq" aria-label="Clear search" ${(S.eq) ? "" : "hidden"}>×</button></span>
     <div class="grid3">
       <label class="f">Month<select id="efMonth"><option value="all">All months</option>${months.map(m=>`<option value="${m}" ${f.month===m?"selected":""}>${esc(monthLabel(m))}</option>`).join("")}</select></label>
@@ -2303,6 +2342,13 @@ document.addEventListener("click", async ev => {
       break;
     }
     case "editExp": if (S.canWrite) expenseForm(S.expenses.find(x=>x.id===id)); break;
+    case "toggleRc": { if (S.openRc.has(id)) S.openRc.delete(id); else S.openRc.add(id); render(); break; }
+    case "deliverAll": {
+      t.disabled = true; let n = 0;
+      try { for (const x of S.expenses.filter(e => e.receipt === id && isPending(e))) { if (await deliver(x.id)) n++; } toast(n ? `Delivered. ${n} item${n === 1 ? "" : "s"} added to stock` : "Nothing to add to stock"); }
+      catch(err) { t.disabled = false; toast(writeError(err)); }
+      break;
+    }
     case "newItem": itemForm(); break;
     case "editItem": if (S.canWrite) itemForm(itemById(id)); break;
     case "newSale": saleForm(); break;
