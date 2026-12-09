@@ -182,6 +182,14 @@ a.ext{color:var(--ink);font-weight:600;text-decoration:underline;text-decoration
 .rline{border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;background:var(--sunk)}
 .rgrid{display:grid;grid-template-columns:46px 1fr 86px 34px;gap:6px;align-items:center}
 .rgrid3{display:grid;grid-template-columns:80px 1fr 1fr;gap:6px}
+.sugg{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.08)}
+.sugg-opt{display:flex;gap:8px;align-items:center;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:6px 8px;font:inherit;color:var(--ink);cursor:pointer;min-height:44px}
+.sugg-opt:last-child{border-bottom:0}
+.sugg-opt:hover,.sugg-opt:focus-visible{background:var(--sunk)}
+.sugg-t{display:flex;flex-direction:column;min-width:0}
+.sugg-t b{font-weight:600;font-size:.88rem;overflow-wrap:anywhere}
+.sugg-t small{color:var(--muted);font-size:.74rem}
+.sugg .thumb.sm,.sugg .thumb.sm.empty{width:32px;height:32px;min-width:32px;border-radius:7px;cursor:default}
 .uin{display:flex;align-items:center;gap:5px}
 .uin .u{font-size:.78rem;color:var(--muted);font-weight:600;min-width:24px}
 .uin input{flex:1 1 auto;min-width:0}
@@ -1386,6 +1394,33 @@ function receiptForm(preset){
       const setupLine = row => {
         const sel = row.querySelector("[name=rSrc]"), d = row.querySelector("[name=rDesc]"), unit = row.querySelector("[name=rUnit]"), cat = row.querySelector("[name=rCat]");
         attachSearch({sel, q: d, list: srcList(), empty: "Not for stock (or no link yet)"});
+        // suggestions under the item box as you type: links and stock items with similar names
+        const sug = document.createElement("div"); sug.className = "sugg"; sug.hidden = true; sug.setAttribute("role", "listbox");
+        row.querySelector(".rgrid").after(sug);
+        const showSugg = () => {
+          const text = d.value.trim(); if (text.length < 2 || document.activeElement !== d) { sug.hidden = true; return; }
+          const qw = queryWords(text), raw = nameWords(text);
+          const score = t => { const n = norm(t); return matchScore(t, qw) * 2 + raw.filter(w => n.includes(w)).length + (n.includes(norm(text)) ? 3 : 0); };
+          const links = S.links.map(l => ({v: "link:" + l.id, name: l.title, sub: ["Link", l.shop || host(l.url), l.price != null && l.price !== "" ? priceText(l) + (l.pack ? " / " + l.pack : "") : ""].filter(Boolean).join(" · "),
+            photo: l.photo || S.items.find(i => i.linkId === l.id && i.photo)?.photo || "", sw: swClass(l), s: (v => v > 0 && l.fav ? v + 0.5 : v)(score(l.title))}));
+          const shown = new Set(links.filter(o => o.s > 0).map(o => o.v.slice(5)));
+          const items = S.items.filter(i => !i.dead && !(i.linkId && shown.has(i.linkId))).map(i => ({v: "item:" + i.id, name: i.name, sub: ["In stock", i.qty != null ? fmtQ(i, i.qty) : ""].filter(Boolean).join(": "),
+            photo: i.photo || linkById(i.linkId)?.photo || "", sw: swClass(i), s: score(i.name)}));
+          const hits = [...links, ...items].filter(o => o.s > 0).sort((a, b) => b.s - a.s).slice(0, 6);
+          if (!hits.length) { sug.hidden = true; return; }
+          sug.innerHTML = hits.map(o => `<button type="button" class="sugg-opt" role="option" data-v="${esc(o.v)}">${o.photo ? `<span class="thumb sm"><img src="${esc(photoSrc(o.photo))}" alt=""></span>` : `<span class="thumb sm empty"><span class="sw ${o.sw}"></span></span>`}<span class="sugg-t"><b>${esc(o.name)}</b><small>${esc(o.sub)}</small></span></button>`).join("");
+          sug.hidden = false;
+        };
+        d.addEventListener("input", showSugg); d.addEventListener("focus", showSugg);
+        d.addEventListener("blur", () => setTimeout(() => { if (!sug.contains(document.activeElement)) sug.hidden = true; }, 150));
+        d.addEventListener("keydown", ev => { if (ev.key === "Escape" && !sug.hidden) { ev.stopPropagation(); sug.hidden = true; } });
+        sug.addEventListener("mousedown", ev => ev.preventDefault());
+        sug.addEventListener("click", ev => {
+          const b = ev.target.closest(".sugg-opt"); if (!b) return; ev.stopPropagation();
+          if (![...sel.options].some(o => o.value === b.dataset.v)) sel.insertAdjacentHTML("beforeend", `<option value="${esc(b.dataset.v)}"></option>`);
+          sel.value = b.dataset.v; sel.dispatchEvent(new Event("change")); sug.hidden = true;
+          row.querySelector("[name=rPrice]").focus();
+        });
         sel.addEventListener("change", () => {
           const {link, item} = resolveSrc(sel.value);
           const ph = link ? (link.photo || S.items.find(i => i.linkId === link.id && i.photo)?.photo) : item ? (item.photo || linkById(item.linkId)?.photo) : "";
