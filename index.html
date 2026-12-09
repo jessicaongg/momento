@@ -781,9 +781,19 @@ function orderRow(e){
     <div class="end"><span class="money">${money(shown)}</span></div>
   </div>
   ${open ? `<div class="rc-lines">${lines.map(x => expRow(x, true)).join("")}
-    ${pend.length && S.canWrite ? `<div><button type="button" class="btn small" data-a="deliverAll" data-id="${esc(e.id)}">Mark all delivered (${pend.length})</button></div>` : ""}</div>` : ""}`;
+    ${S.canWrite ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn small primary" data-a="editOrder" data-id="${esc(e.id)}">Edit order</button>${pend.length ? `<button type="button" class="btn small" data-a="deliverAll" data-id="${esc(e.id)}">Mark all delivered (${pend.length})</button>` : ""}</div>` : ""}</div>` : ""}`;
 }
 const entryRow = e => e.lines ? orderRow(e) : expRow(e.x);
+function editOrder(rid){
+  const all = S.expenses.filter(x => x.receipt === rid); if (!all.length) return;
+  const kindOf = x => x.rKind || (x.cat === "shipping" && /for this (order|receipt)/.test(x.receiptNote || "") ? "ship" : /^Transaction fee/.test(x.desc || "") ? "fee" : "item");
+  const items = all.filter(x => kindOf(x) === "item").sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)), f = items[0] || all[0];
+  const sh = all.find(x => kindOf(x) === "ship"), fe = all.find(x => kindOf(x) === "fee");
+  receiptForm({editId: rid, title: "Edit order", date: f.date, shop: f.shop, currency: f.currency || "SGD", rate: f.currency && f.currency !== "SGD" ? f.rate : null,
+    who: f.who, pay: f.pay, event: f.event, notes: f.notes, photo: f.photo,
+    ship: sh ? (sh.origAmount ?? sh.listPrice ?? sh.amount) : "", fee: fe ? (fe.origAmount ?? fe.listPrice ?? fe.amount) : "", tax: f.rTax || "", disc: f.rDisc || "",
+    lines: items.map(x => ({id: x.id, src: srcOf(x), desc: x.desc, price: x.rPrice ?? x.origAmount ?? x.listPrice ?? x.amount, qty: x.qty, unit: x.unit, cat: x.cat, delivered: isDelivered(x)}))});
+}
 
 function vExpenses(){
   const f = S.ef;
@@ -1332,7 +1342,7 @@ function receiptForm(preset){
   const srcList = () => [...S.links].sort((a,b)=>(b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (a.title||"").localeCompare(b.title||""))
     .map(l => ({v:"link:"+l.id, g: l.fav ? "★ Favourites" : "Wishlist / supplier links", t:(l.fav ? "★ " : "") + l.title + (l.shop ? " — " + l.shop : ""), fav: !!l.fav}))
     .concat([...S.items].filter(i => !i.dead).sort((a,b)=>a.name.localeCompare(b.name)).map(i => ({v:"item:"+i.id, g:"Stock items", t:i.name})));
-  const lineHtml = () => `<div class="rline">
+  const lineHtml = () => `<div class="rline"><input type="hidden" name="rId" value="">
       <div class="rgrid"><span class="thumb empty rthumb"><span class="sw none"></span></span><input name="rDesc" placeholder="Item, e.g. 14K GF cable chain" aria-label="Item"><input name="rPrice" type="number" step="0.01" min="0" inputmode="decimal" placeholder="price" aria-label="Price for this line"><button type="button" class="btn small ghost" data-a="rmLine" aria-label="Remove item">✕</button></div>
       <select name="rSrc" aria-label="Stock link"></select>
       <div class="rgrid3"><input name="rQty" type="number" step="any" min="0" inputmode="decimal" placeholder="qty" aria-label="Quantity"><select name="rUnit" aria-label="Unit">${opt({pcs:"pcs",m:"metres (m)",cm:"cm",ft:"feet (ft)",inch:"inches",set:"sets",pack:"packs"}, "pcs")}</select><select name="rCat" aria-label="Type">${opt(EXP_CAT, "stock")}</select></div>
@@ -1340,7 +1350,7 @@ function receiptForm(preset){
   openSheet(`<h2>${esc(pr.title || "Add expense")}</h2>
     <form>
       <p class="note">Add each item and its price, then shipping, tax, transaction fee and discount at the bottom, as on the receipt.</p>
-      <p class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">One item with shipping, tax or fees? Use this form with one row. Just one item and nothing else? <button type="button" class="btn small" data-a="toSingle">Simple form</button></p>
+      ${pr.editId ? "" : `<p class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">One item with shipping, tax or fees? Use this form with one row. Just one item and nothing else? <button type="button" class="btn small" data-a="toSingle">Simple form</button></p>`}
       <div class="grid2">
         <label class="f">Date<input name="date" type="date" required value="${esc(pr.date || today())}"></label>
         <label class="f">Shop / supplier<input name="shop" value="${esc(pr.shop)}" placeholder="e.g. Taobao, Etsy shop name"></label>
@@ -1356,12 +1366,12 @@ function receiptForm(preset){
         <span style="font-weight:400">Price = what that line cost on the receipt (all pieces together). Pick a link or stock item to have it go into stock when delivered.</span>
       </div>
       <div class="grid2">
-        <label class="f">Shipping<input name="ship" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"></label>
-        <label class="f">Tax<input name="tax" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"></label>
+        <label class="f">Shipping<input name="ship" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" value="${pr.ship || ""}"></label>
+        <label class="f">Tax<input name="tax" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" value="${pr.tax || ""}"></label>
       </div>
       <div class="grid2">
-        <label class="f">Transaction fee<input name="fee" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"></label>
-        <label class="f">Discount<input name="disc" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"></label>
+        <label class="f">Transaction fee<input name="fee" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" value="${pr.fee || ""}"></label>
+        <label class="f">Discount<input name="disc" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0" value="${pr.disc || ""}"></label>
       </div>
       <div class="settle num" id="rcSum" style="gap:2px"></div>
       <div class="grid2">
@@ -1370,13 +1380,14 @@ function receiptForm(preset){
       </div>
       <label class="f">Event<input name="event" list="rcEventList" value="${esc(pr.event)}" placeholder="optional" autocomplete="off"></label>
       <datalist id="rcEventList">${eventNames().map(n => `<option value="${esc(n)}">`).join("")}</datalist>
-      <label class="keep"><input type="checkbox" name="delivered"> Already delivered (add the stock items to stock now)</label>
+      <label class="keep"><input type="checkbox" name="delivered"> ${pr.editId ? "Arrived: add the items not yet delivered to stock now" : "Already delivered (add the stock items to stock now)"}</label>
       ${photoField(pr.photo || "", "Receipt photo")}
       <label class="f">Notes<textarea name="notes" rows="2" placeholder="optional, e.g. order number">${esc(pr.notes)}</textarea></label>
-      <div class="actions"><span></span><div class="r"><button type="button" class="btn" data-a="closeSheet">Cancel</button><button class="btn primary" type="submit">Save purchase</button></div></div>
+      ${pr.editId ? `<p class="note">Items already delivered keep what went into stock; changing them here doesn't change stock again.</p>` : ""}
+      <div class="actions">${pr.editId ? delBtn(true, "Delete order") : "<span></span>"}<div class="r"><button type="button" class="btn" data-a="closeSheet">Cancel</button><button class="btn primary" type="submit">${pr.editId ? "Save changes" : "Save purchase"}</button></div></div>
     </form>`, async fd => {
-      const descs = fd.getAll("rDesc"), prices = fd.getAll("rPrice"), srcs = fd.getAll("rSrc"), qtys = fd.getAll("rQty"), units = fd.getAll("rUnit"), cats = fd.getAll("rCat");
-      const lines = descs.map((d, i) => ({desc: String(d).trim(), price: numOrNull(prices[i]), src: srcs[i], qty: numOrNull(qtys[i]), unit: units[i], cat: cats[i]}))
+      const rIds = fd.getAll("rId"), descs = fd.getAll("rDesc"), prices = fd.getAll("rPrice"), srcs = fd.getAll("rSrc"), qtys = fd.getAll("rQty"), units = fd.getAll("rUnit"), cats = fd.getAll("rCat");
+      const lines = descs.map((d, i) => ({id: rIds[i] || "", desc: String(d).trim(), price: numOrNull(prices[i]), src: srcs[i], qty: numOrNull(qtys[i]), unit: units[i], cat: cats[i]}))
         .filter(l => l.desc && l.price != null);
       if (!lines.length) throw {code: "receipt-empty"};
       const cur = fd.get("currency") || "SGD";
@@ -1388,9 +1399,11 @@ function receiptForm(preset){
       // share tax and discount by price; the last line takes the rounding so the receipt adds up exactly
       let left = Math.round(extra * 100) / 100;
       lines.forEach((l, i) => { const sh = i === lines.length - 1 ? left : Math.round(extra * (sub ? l.price / sub : 1 / lines.length) * 100) / 100; l.share = sh; left = Math.round((left - sh) * 100) / 100; l.paid = Math.max(0, Math.round((l.price + sh) * 100) / 100); });
-      const rid = S.db.collection("expenses").doc().id;
+      const rid = pr.editId || S.db.collection("expenses").doc().id;
+      const old = pr.editId ? S.expenses.filter(x => x.receipt === rid) : [];
+      const kindOf = x => x.rKind || (x.cat === "shipping" && /for this (order|receipt)/.test(x.receiptNote || "") ? "ship" : /^Transaction fee/.test(x.desc || "") ? "fee" : "item");
       const base = {date: fd.get("date"), currency: cur, rate, who: fd.get("who") || "", pay: fd.get("pay"), shop: (fd.get("shop") || "").trim(),
-        event: matchEvent(fd.get("event")), notes: (fd.get("notes") || "").trim(), receipt: rid, discount: 0, discountFor: "", finish: "", karat: "", split: []};
+        event: matchEvent(fd.get("event")), notes: (fd.get("notes") || "").trim(), receipt: rid, rTax: tax, rDisc: disc, discount: 0, discountFor: "", finish: "", karat: "", split: []};
       const photo = fd.get("photo") || "", ids = [];
       for (const l of lines) {
         const {link, item} = resolveSrc(l.src);
@@ -1399,22 +1412,34 @@ function receiptForm(preset){
           receiptNote: `${fmtCur(l.price, cur)} on the receipt${parts.length ? " + share of " + parts.join(", ") : ""}`,
           photo, finish: link?.finish || "", karat: link?.karat || "",
           linkId: link ? link.id : "", itemId: item && !link ? item.id : "", qty: (link || item) ? (l.qty || null) : l.qty, unit: item && !isLen(item.unit) ? (item.unit || "pcs") : (l.unit || "pcs"), delivered: false,
-          by: S.me, createdAt: Date.now()};
-        const r = S.db.collection("expenses").doc(); await r.set(data); ids.push([r.id, data]);
+          rKind: "item", rPrice: l.price, by: S.me, createdAt: Date.now()};
+        const ex = l.id ? old.find(x => x.id === l.id) : null;
+        if (ex) {
+          Object.assign(data, {by: ex.by || data.by, createdAt: ex.createdAt || data.createdAt});
+          if (isDelivered(ex)) Object.assign(data, {linkId: ex.linkId || "", itemId: ex.itemId || "", qty: ex.qty ?? null, unit: ex.unit || data.unit, delivered: ex.delivered ?? true, deliveredAt: ex.deliveredAt || null, itemIds: ex.itemIds || [], split: ex.split || []});
+          await S.db.collection("expenses").doc(ex.id).set({...data, ...stamp()}); ids.push([ex.id, data]);
+        } else { const r = S.db.collection("expenses").doc(); await r.set(data); ids.push([r.id, data]); }
       }
+      // lines removed from the order
+      const keep = new Set(ids.map(([id]) => id));
+      for (const x of old) if (kindOf(x) === "item" && !keep.has(x.id)) await S.db.collection("expenses").doc(x.id).delete();
+      const oldShip = old.find(x => kindOf(x) === "ship"), oldFee = old.find(x => kindOf(x) === "fee");
+      if (oldShip && !ship) await S.db.collection("expenses").doc(oldShip.id).delete();
+      if (oldFee && !fee) await S.db.collection("expenses").doc(oldFee.id).delete();
       if (ship) {
-        const r = S.db.collection("expenses").doc();
-        await r.set({...base, desc: `Shipping${base.shop ? " – " + base.shop : ""}`, cat: "shipping", listPrice: ship, origAmount: ship, amount: Math.round(ship * rate * 100) / 100,
+        const r = S.db.collection("expenses").doc(oldShip ? oldShip.id : undefined);
+        await r.set({...base, rKind: "ship", ...(oldShip ? {by: oldShip.by, createdAt: oldShip.createdAt} : {}), desc: `Shipping${base.shop ? " – " + base.shop : ""}`, cat: "shipping", listPrice: ship, origAmount: ship, amount: Math.round(ship * rate * 100) / 100,
           receiptNote: "Shipping for this order", photo, qty: null, unit: "pcs", linkId: "", itemId: "", delivered: false, by: S.me, createdAt: Date.now()});
       }
       if (fee) {
-        const r = S.db.collection("expenses").doc();
-        await r.set({...base, desc: `Transaction fee${base.shop ? " – " + base.shop : ""}`, cat: "admin", listPrice: fee, origAmount: fee, amount: Math.round(fee * rate * 100) / 100,
+        const r = S.db.collection("expenses").doc(oldFee ? oldFee.id : undefined);
+        await r.set({...base, rKind: "fee", ...(oldFee ? {by: oldFee.by, createdAt: oldFee.createdAt} : {}), desc: `Transaction fee${base.shop ? " – " + base.shop : ""}`, cat: "admin", listPrice: fee, origAmount: fee, amount: Math.round(fee * rate * 100) / 100,
           receiptNote: "Transaction fee for this order", photo, qty: null, unit: "pcs", linkId: "", itemId: "", delivered: false, by: S.me, createdAt: Date.now()});
       }
       let added = 0;
-      if (fd.get("delivered")) for (const [id, d] of ids) if (d.qty && (d.linkId || d.itemId)) { if (await deliver(id)) added++; }
+      if (fd.get("delivered")) for (const [id, d] of ids) if (d.qty && (d.linkId || d.itemId) && !d.delivered) { if (await deliver(id)) added++; }
       const total = sub + ship + tax + fee - disc;
+      if (pr.editId) { toast(`Order updated: ${fmtCur(total, cur)}${added ? `. ${added} added to stock` : ""}`); logAct(`edited a purchase${base.shop ? " from " + base.shop : ""}: ${money(Math.round(total * rate * 100) / 100)}`); return; }
       toast(`Purchase saved: ${lines.length} item${lines.length === 1 ? "" : "s"}${ship ? " + shipping" : ""}${fee ? " + fee" : ""}, ${fmtCur(total, cur)}${added ? `. ${added} added to stock` : ""}`);
       logAct(`logged a purchase${base.shop ? " from " + base.shop : ""}: ${lines.length} item${lines.length === 1 ? "" : "s"}, ${money(Math.round(total * rate * 100) / 100)}`);
     }, form => {
@@ -1483,7 +1508,7 @@ function receiptForm(preset){
       };
       linesBox.querySelectorAll(".rline").forEach(setupLine);
       // switch to the single-item form, carrying what's typed (first item only)
-      form.querySelector('[data-a="toSingle"]').addEventListener("click", ev => {
+      form.querySelector('[data-a="toSingle"]')?.addEventListener("click", ev => {
         ev.stopPropagation();
         const v = n => form.querySelector(`[name=${n}]`)?.value || "", row = linesBox.querySelector(".rline"), q = n => row?.querySelector(`[name=${n}]`)?.value || "";
         const pre = {date: v("date"), shop: v("shop"), currency: v("currency"), who: v("who"), pay: v("pay"), event: v("event"), photo: v("photo"), notes: v("notes"),
@@ -1496,11 +1521,20 @@ function receiptForm(preset){
       (pr.lines || []).forEach((l, i) => {
         const row = linesBox.children[i]; if (!row) return; const q = n => row.querySelector(`[name=${n}]`);
         if (l.src && [...q("rSrc").options].some(o => o.value === l.src)) { q("rSrc").value = l.src; q("rSrc").dispatchEvent(new Event("change")); }
-        if (l.desc) q("rDesc").value = l.desc; if (l.price) q("rPrice").value = l.price; if (l.qty) q("rQty").value = l.qty;
+        if (l.id) q("rId").value = l.id;
+        if (l.desc) q("rDesc").value = l.desc; if (l.price != null && l.price !== "") q("rPrice").value = l.price; if (l.qty) q("rQty").value = l.qty;
+        if (l.delivered) { [q("rSrc"), q("rQty"), q("rUnit")].forEach(e2 => { e2.style.pointerEvents = "none"; e2.style.opacity = ".6"; e2.tabIndex = -1; e2.setAttribute("aria-disabled", "true"); });
+          row.insertAdjacentHTML("beforeend", `<span class="note">Delivered: already added to stock</span>`); }
         if (l.unit && [...q("rUnit").options].some(o => o.value === l.unit)) q("rUnit").value = l.unit;
         if (l.cat && !l.src) q("rCat").value = l.cat;
       });
-      if (curSel.value !== "SGD") fetchFx();
+      if (pr.rate && curSel.value !== "SGD") { rateIn.value = pr.rate; rateIn.dataset.manual = "1"; fxBox.hidden = false; form.querySelector("#rcFxCur").textContent = curSel.value; fxNote.textContent = "Saved rate. Change it if needed."; summary(); }
+      else if (curSel.value !== "SGD") fetchFx();
+      if (pr.editId) bindDelete(form, async () => {
+        const all = S.expenses.filter(x => x.receipt === pr.editId);
+        for (const x of all) await S.db.collection("expenses").doc(x.id).delete();
+        toast(`Order deleted (${all.length} line${all.length === 1 ? "" : "s"})`); logAct(`deleted a purchase${pr.shop ? " from " + pr.shop : ""}: ${money(sumAmt(all))}`);
+      });
       form.addEventListener("click", ev => {
         const t = ev.target.closest("[data-a]"); if (!t) return;
         if (t.dataset.a === "addLine") { linesBox.insertAdjacentHTML("beforeend", lineHtml()); setupLine(linesBox.lastElementChild); linesBox.lastElementChild.querySelector("input").focus(); }
@@ -2342,6 +2376,7 @@ document.addEventListener("click", async ev => {
       break;
     }
     case "editExp": if (S.canWrite) expenseForm(S.expenses.find(x=>x.id===id)); break;
+    case "editOrder": if (S.canWrite) editOrder(id); break;
     case "toggleRc": { if (S.openRc.has(id)) S.openRc.delete(id); else S.openRc.add(id); render(); break; }
     case "deliverAll": {
       t.disabled = true; let n = 0;
