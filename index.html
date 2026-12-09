@@ -1300,7 +1300,7 @@ function receiptForm(preset){
     </div>`;
   openSheet(`<h2>${esc(pr.title || "Add expense")}</h2>
     <form>
-      <p class="note">Add each item and its price, then shipping, tax and discount at the bottom, as on the receipt.</p>
+      <p class="note">Add each item and its price, then shipping, tax, transaction fee and discount at the bottom, as on the receipt.</p>
       <p class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Just one item? <button type="button" class="btn small" data-a="toSingle">Single-item form</button></p>
       <div class="grid2">
         <label class="f">Date<input name="date" type="date" required value="${esc(pr.date || today())}"></label>
@@ -1316,9 +1316,12 @@ function receiptForm(preset){
         <div><button type="button" class="btn small" data-a="addLine">+ Add item</button></div>
         <span style="font-weight:400">Price = what that line cost on the receipt (all pieces together). Pick a link or stock item to have it go into stock when delivered.</span>
       </div>
-      <div class="grid3">
+      <div class="grid2">
         <label class="f">Shipping<input name="ship" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"></label>
         <label class="f">Tax<input name="tax" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"></label>
+      </div>
+      <div class="grid2">
+        <label class="f">Transaction fee<input name="fee" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"></label>
         <label class="f">Discount<input name="disc" type="number" step="0.01" min="0" inputmode="decimal" placeholder="0"></label>
       </div>
       <div class="settle num" id="rcSum" style="gap:2px"></div>
@@ -1340,6 +1343,7 @@ function receiptForm(preset){
       const cur = fd.get("currency") || "SGD";
       let rate = 1;
       if (cur !== "SGD") { rate = numOrNull(fd.get("rate")); if (!rate) { try { rate = await getRate(cur, fd.get("date")); } catch(e) { throw {code: "receipt-rate"}; } } }
+      const fee = numOrNull(fd.get("fee")) || 0;
       const ship = numOrNull(fd.get("ship")) || 0, tax = numOrNull(fd.get("tax")) || 0, disc = numOrNull(fd.get("disc")) || 0;
       const sub = lines.reduce((a, l) => a + l.price, 0), extra = tax - disc;
       // share tax and discount by price; the last line takes the rounding so the receipt adds up exactly
@@ -1364,10 +1368,15 @@ function receiptForm(preset){
         await r.set({...base, desc: `Shipping${base.shop ? " – " + base.shop : ""}`, cat: "shipping", listPrice: ship, origAmount: ship, amount: Math.round(ship * rate * 100) / 100,
           receiptNote: "Shipping for this order", photo, qty: null, unit: "pcs", linkId: "", itemId: "", delivered: false, by: S.me, createdAt: Date.now()});
       }
+      if (fee) {
+        const r = S.db.collection("expenses").doc();
+        await r.set({...base, desc: `Transaction fee${base.shop ? " – " + base.shop : ""}`, cat: "admin", listPrice: fee, origAmount: fee, amount: Math.round(fee * rate * 100) / 100,
+          receiptNote: "Transaction fee for this order", photo, qty: null, unit: "pcs", linkId: "", itemId: "", delivered: false, by: S.me, createdAt: Date.now()});
+      }
       let added = 0;
       if (fd.get("delivered")) for (const [id, d] of ids) if (d.qty && (d.linkId || d.itemId)) { if (await deliver(id)) added++; }
-      const total = sub + ship + tax - disc;
-      toast(`Purchase saved: ${lines.length} item${lines.length === 1 ? "" : "s"}${ship ? " + shipping" : ""}, ${fmtCur(total, cur)}${added ? `. ${added} added to stock` : ""}`);
+      const total = sub + ship + tax + fee - disc;
+      toast(`Purchase saved: ${lines.length} item${lines.length === 1 ? "" : "s"}${ship ? " + shipping" : ""}${fee ? " + fee" : ""}, ${fmtCur(total, cur)}${added ? `. ${added} added to stock` : ""}`);
       logAct(`logged a purchase${base.shop ? " from " + base.shop : ""}: ${lines.length} item${lines.length === 1 ? "" : "s"}, ${money(Math.round(total * rate * 100) / 100)}`);
     }, form => {
       bindPhoto(form);
@@ -1375,8 +1384,8 @@ function receiptForm(preset){
       const num = n => numOrNull(form.querySelector(`[name=${n}]`).value) || 0;
       const summary = () => {
         const c = curSel.value, prices = [...form.querySelectorAll("[name=rPrice]")].map(e => numOrNull(e.value) || 0), sub = prices.reduce((a, b) => a + b, 0);
-        const total = sub + num("ship") + num("tax") - num("disc"), r = numOrNull(rateIn.value);
-        sumBox.innerHTML = `<span>Items ${esc(fmtCur(sub, c))}${num("ship") ? ` · shipping ${esc(fmtCur(num("ship"), c))}` : ""}${num("tax") ? ` · tax ${esc(fmtCur(num("tax"), c))}` : ""}${num("disc") ? ` · discount −${esc(fmtCur(num("disc"), c))}` : ""}</span>
+        const total = sub + num("ship") + num("tax") + num("fee") - num("disc"), r = numOrNull(rateIn.value);
+        sumBox.innerHTML = `<span>Items ${esc(fmtCur(sub, c))}${num("ship") ? ` · shipping ${esc(fmtCur(num("ship"), c))}` : ""}${num("tax") ? ` · tax ${esc(fmtCur(num("tax"), c))}` : ""}${num("fee") ? ` · transaction fee ${esc(fmtCur(num("fee"), c))}` : ""}${num("disc") ? ` · discount −${esc(fmtCur(num("disc"), c))}` : ""}</span>
           <b style="font-size:1.02rem">Total ${esc(fmtCur(total, c))}${c !== "SGD" && r ? ` = ${esc(money(total * r))}` : ""}</b><span class="note">Check this matches the receipt.</span>`;
       };
       const fetchFx = async () => {
