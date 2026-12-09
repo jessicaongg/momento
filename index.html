@@ -752,7 +752,7 @@ function vExpenses(){
   const byCat = Object.entries(EXP_CAT).map(([k,l]) => [l, sumAmt(list.filter(x=>x.cat===k))]).filter(([,v]) => v > 0);
   const tab = tabBalance();
   return `<section>
-    <div class="sec-head"><h2>Expenses ${tally(list.length, S.expenses.length, "expense", "expenses")}</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="excel">Excel</button>${S.canWrite ? `<button class="btn" data-a="newReceipt">+ Purchase multiple items</button>` : ""}${addBtn("newExp","Add expense")}</div></div>
+    <div class="sec-head"><h2>Expenses ${tally(list.length, S.expenses.length, "expense", "expenses")}</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="excel">Excel</button>${addBtn("newExp","Add expense")}</div></div>
     ${S.expenses.length || S.settle.length ? tabBox(tab) : ""}
     ${(() => { const p = S.expenses.filter(isPending).sort(bySaleDesc); return p.length ? `<h3>Waiting for delivery</h3><div class="list">${p.map(expRow).join("")}</div><h3>All expenses</h3>` : ""; })()}
     <span class="searchwrap"><input id="eq" type="search" placeholder="Search expenses, e.g. chain, Taobao, welder, Valerie" value="${esc(S.eq || "")}" aria-label="Search expenses"><button type="button" class="clearq" aria-label="Clear search" ${(S.eq) ? "" : "hidden"}>×</button></span>
@@ -1120,7 +1120,7 @@ function expenseForm(x, preset){
   const tgt = x ? stockTarget(x) : {};
   openSheet(`<h2>${x ? "Edit expense" : preset ? "Log a purchase" : "Add expense"}</h2>
     <form>
-      ${!x ? `<p class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Bought several things in one order? <button type="button" class="btn small" data-a="toReceipt">Purchase multiple items</button></p>` : ""}
+      ${!x ? `<p class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Several items in this order? <button type="button" class="btn small" data-a="toReceipt">Add more items</button></p>` : ""}
       <div class="grid2">
         <label class="f">Date<input name="date" type="date" required value="${esc(e.date)}"></label>
         <label class="f">Amount<div class="uin"><input name="amount" type="number" step="0.01" min="0" required inputmode="decimal" value="${listPrice}"><select name="currency" id="expCur" style="width:auto" aria-label="Currency">${curOpts(e.currency||"SGD")}</select></div></label>
@@ -1223,6 +1223,7 @@ function expenseForm(x, preset){
       rateIn.addEventListener("input", () => { rateIn.dataset.manual = "1"; rateIn.dataset.src = "Using your rate."; showFx(); });
       if (x && x.currency && x.currency !== "SGD") { rateIn.dataset.manual = "1"; rateIn.dataset.src = "Saved rate. Change it if needed."; }
       showFx();
+      if (!x && curSel.value !== "SGD") fetchFx();
       const srcSel = form.querySelector("#expSrc");
       const onSrc = (first) => {
         const {link, item} = resolveSrc(srcSel.value);
@@ -1289,9 +1290,10 @@ function receiptForm(preset){
       <select name="rSrc" aria-label="Stock link"></select>
       <div class="rgrid3"><input name="rQty" type="number" step="any" min="0" inputmode="decimal" placeholder="qty" aria-label="Quantity"><select name="rUnit" aria-label="Unit">${opt({pcs:"pcs",m:"metres (m)",cm:"cm",ft:"feet (ft)",inch:"inches",set:"sets",pack:"packs"}, "pcs")}</select><select name="rCat" aria-label="Type">${opt(EXP_CAT, "stock")}</select></div>
     </div>`;
-  openSheet(`<h2>Purchase multiple items</h2>
+  openSheet(`<h2>${esc(pr.title || "Add expense")}</h2>
     <form>
-      <p class="note">Several things bought in one order. Add each item and its price, then shipping, tax and discount at the bottom, as on the receipt.</p>
+      <p class="note">Add each item and its price, then shipping, tax and discount at the bottom, as on the receipt.</p>
+      <p class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Just one item? <button type="button" class="btn small" data-a="toSingle">Single-item form</button></p>
       <div class="grid2">
         <label class="f">Date<input name="date" type="date" required value="${esc(pr.date || today())}"></label>
         <label class="f">Shop / supplier<input name="shop" value="${esc(pr.shop)}" placeholder="e.g. Taobao, Etsy shop name"></label>
@@ -1397,6 +1399,16 @@ function receiptForm(preset){
         });
       };
       linesBox.querySelectorAll(".rline").forEach(setupLine);
+      // switch to the single-item form, carrying what's typed (first item only)
+      form.querySelector('[data-a="toSingle"]').addEventListener("click", ev => {
+        ev.stopPropagation();
+        const v = n => form.querySelector(`[name=${n}]`)?.value || "", row = linesBox.querySelector(".rline"), q = n => row?.querySelector(`[name=${n}]`)?.value || "";
+        const pre = {date: v("date"), shop: v("shop"), currency: v("currency"), who: v("who"), pay: v("pay"), event: v("event"), photo: v("photo"), notes: v("notes"),
+          src: q("rSrc"), desc: q("rDesc"), cat: q("rSrc") ? "stock" : (q("rCat") || "stock"), unit: q("rUnit") || "pcs"};
+        const pr2 = numOrNull(q("rPrice")); if (pr2 != null) pre.listPrice = pr2;
+        const qt = numOrNull(q("rQty")); if (qt != null) pre.qty = qt;
+        expenseForm(null, pre);
+      });
       // lines carried over (e.g. from "Bought it")
       (pr.lines || []).forEach((l, i) => {
         const row = linesBox.children[i]; if (!row) return; const q = n => row.querySelector(`[name=${n}]`);
@@ -2216,8 +2228,8 @@ document.addEventListener("click", async ev => {
     case "viewPhoto": viewPhoto(t.dataset.photo); break;
     case "excel": excelSheet(); break;
     case "lengths": lengthsForm(); break;
-    case "newExp": expenseForm(); break;
-    case "newReceipt": receiptForm(); break;
+    case "newExp": receiptForm(); break;
+    case "newSingleExp": expenseForm(); break;
     case "newPayback": paybackForm(); break;
     case "editPayback": if (S.canWrite) paybackForm(S.settle.find(x => x.id === id)); break;
     case "noRestock": {
@@ -2239,7 +2251,7 @@ document.addEventListener("click", async ev => {
       catch(err) { toast(writeError(err)); }
       break;
     }
-    case "buyLink": expenseForm(null, {src: "link:" + id}); break;
+    case "buyLink": receiptForm({title: "Log a purchase", lines: [{src: "link:" + id}]}); break;
     case "deliver": {
       t.disabled = true;
       try { const r = await deliver(id); toast(r ? (r.made ? "Delivered. Added to Stock as a new item" : "Delivered. Added to stock") : "Nothing to add to stock"); }
