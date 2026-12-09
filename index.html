@@ -1196,7 +1196,7 @@ function expenseForm(x, preset){
         <span id="fxNote" style="font-weight:400"></span>
       </div>
       <div class="grid2">
-        <label class="f">Item<input name="desc" required value="${esc(e.desc)}" placeholder="e.g. 5 m SS chain, welder"></label>
+        <label class="f">Item<div style="display:flex;gap:6px;align-items:center"><span id="expThumb" style="display:contents"></span><input name="desc" required value="${esc(e.desc)}" placeholder="e.g. 5 m SS chain, welder" autocomplete="off"></div></label>
         <label class="f">Finish<select name="finish">${finishOpts(e.finish)}</select></label>
       </div>
       <label class="f">Gold karat<select name="karat">${karatOpts(e.karat||"")}</select></label>
@@ -1310,6 +1310,8 @@ function expenseForm(x, preset){
       const srcSel = form.querySelector("#expSrc");
       const onSrc = (first) => {
         const {link, item} = resolveSrc(srcSel.value);
+        const tEl = form.querySelector("#expThumb"), ph0 = link ? (link.photo || S.items.find(i => i.linkId === link.id && i.photo)?.photo) : item ? (item.photo || linkById(item.linkId)?.photo) : "";
+        if (tEl) tEl.innerHTML = ph0 ? `<span class="thumb sm" style="width:40px;height:40px;flex:none"><img src="${esc(photoSrc(ph0))}" alt=""></span>` : "";
         const row = form.querySelector("#expQtyRow"), unitSel = form.querySelector("#expUnit"), lbl = form.querySelector("#expUnitLbl"),
               nt = form.querySelector("#expSrcNote"), delRow = form.querySelector("#expDelRow");
         delRow.hidden = !(link || item);
@@ -1356,6 +1358,18 @@ function expenseForm(x, preset){
           .map(l => ({v:"link:"+l.id, g: l.fav ? "★ Favourites" : "Wishlist / supplier links", t:(l.fav ? "★ " : "") + l.title + (l.shop ? " — " + l.shop : ""), fav: !!l.fav}))
           .concat([...S.items].filter(i => !i.dead || "item:"+i.id === curSrc).sort((a,b)=>a.name.localeCompare(b.name)).map(i => ({v:"item:"+i.id, g:"Stock items", t:i.name})));
         attachSearch({sel: srcSel, q: form.querySelector("#expSrcQ"), hint: form.querySelector("#expSrcHint"), also: form.querySelector("[name=desc]"), list: all, empty: "Not a stock order"});
+        if (!x) attachSuggest({input: form.querySelector("[name=desc]"), sel: srcSel, after: form.querySelector("[name=desc]").closest(".grid2"), onPicked: v => {
+          // a link with a price fills the amount (and what that price buys) if they're still empty
+          const {link} = resolveSrc(v);
+          if (link && link.price != null && link.price !== "" && !amtEl.value) {
+            amtEl.value = link.price; if ((link.priceCur || "SGD") !== curSel.value) { curSel.value = link.priceCur || "SGD"; delete rateIn.dataset.manual; fetchFx(); }
+            const m = String(link.pack || "").match(/(\d+(?:\.\d+)?)\s*(m|cm|ft|feet|foot|inch|pcs?|pieces?|sets?|packs?)?\b/i), qEl = form.querySelector("[name=qty]"), uSel = form.querySelector("#expUnit");
+            if (m && qEl && !qEl.value) { qEl.value = m[1]; const u = (m[2] || "").toLowerCase(), uu = /^(feet|foot|ft)$/.test(u) ? "ft" : /^inch/.test(u) ? "inch" : /^pc|^piece/.test(u) ? "pcs" : /^set/.test(u) ? "set" : /^pack/.test(u) ? "pack" : u;
+              if (uu && uSel && !uSel.hidden && [...uSel.options].some(o => o.value === uu)) uSel.value = uu; }
+            showFx(); toast("Filled in from the link. Change the amount if you paid a different price.");
+          }
+          amtEl.focus();
+        }});
       }
       bindDelete(form, async () => { await S.db.collection("expenses").doc(x.id).delete(); toast("Expense deleted"); logAct(`deleted an expense: ${x.desc}, ${money(x.amount)}`); });
     });
@@ -1363,6 +1377,37 @@ function expenseForm(x, preset){
 
 // One receipt, several items: each item is saved as its own expense (so stock orders still work),
 // shipping as one Shipping expense, and tax / discount shared across the items by price.
+// Suggestions under an item box as you type: links and stock items with similar names, with photos.
+// Picking one selects it in `sel` (a link/stock drop-down) and fires its change event.
+function attachSuggest({input: d, sel, after, onPicked}){
+  const sug = document.createElement("div"); sug.className = "sugg"; sug.hidden = true; sug.setAttribute("role", "listbox");
+  after.after(sug);
+  const showSugg = () => {
+    const text = d.value.trim(); if (text.length < 2 || document.activeElement !== d) { sug.hidden = true; return; }
+    const qw = queryWords(text), raw = nameWords(text);
+    const score = t => { const n = norm(t); return matchScore(t, qw) * 2 + raw.filter(w => n.includes(w)).length + (n.includes(norm(text)) ? 3 : 0); };
+    const links = S.links.map(l => ({v: "link:" + l.id, name: l.title, sub: ["Link", l.shop || host(l.url), l.price != null && l.price !== "" ? priceText(l) + (l.pack ? " / " + l.pack : "") : ""].filter(Boolean).join(" · "),
+      photo: l.photo || S.items.find(i => i.linkId === l.id && i.photo)?.photo || "", sw: swClass(l), s: (v => v > 0 && l.fav ? v + 0.5 : v)(score(l.title))}));
+    const shown = new Set(links.filter(o => o.s > 0).map(o => o.v.slice(5)));
+    const items = S.items.filter(i => !i.dead && !(i.linkId && shown.has(i.linkId))).map(i => ({v: "item:" + i.id, name: i.name, sub: ["In stock", i.qty != null ? fmtQ(i, i.qty) : ""].filter(Boolean).join(": "),
+      photo: i.photo || linkById(i.linkId)?.photo || "", sw: swClass(i), s: score(i.name)}));
+    const hits = [...links, ...items].filter(o => o.s > 0).sort((a, b) => b.s - a.s).slice(0, 6);
+    if (!hits.length) { sug.hidden = true; return; }
+    sug.innerHTML = hits.map(o => `<button type="button" class="sugg-opt" role="option" data-v="${esc(o.v)}">${o.photo ? `<span class="thumb sm"><img src="${esc(photoSrc(o.photo))}" alt=""></span>` : `<span class="thumb sm empty"><span class="sw ${o.sw}"></span></span>`}<span class="sugg-t"><b>${esc(o.name)}</b><small>${esc(o.sub)}</small></span></button>`).join("");
+    sug.hidden = false;
+  };
+  d.addEventListener("input", showSugg); d.addEventListener("focus", showSugg);
+  d.addEventListener("blur", () => setTimeout(() => { if (!sug.contains(document.activeElement)) sug.hidden = true; }, 150));
+  d.addEventListener("keydown", ev => { if (ev.key === "Escape" && !sug.hidden) { ev.stopPropagation(); sug.hidden = true; } });
+  sug.addEventListener("mousedown", ev => ev.preventDefault());
+  sug.addEventListener("click", ev => {
+    const b = ev.target.closest(".sugg-opt"); if (!b) return; ev.stopPropagation();
+    if (![...sel.options].some(o => o.value === b.dataset.v)) sel.insertAdjacentHTML("beforeend", `<option value="${esc(b.dataset.v)}"></option>`);
+    sel.value = b.dataset.v; sel.dispatchEvent(new Event("change")); sug.hidden = true;
+    if (onPicked) onPicked(b.dataset.v);
+  });
+}
+
 function receiptForm(preset){
   const pr = preset || {};
   const srcList = () => [...S.links].sort((a,b)=>(b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (a.title||"").localeCompare(b.title||""))
@@ -1493,33 +1538,7 @@ function receiptForm(preset){
       const setupLine = row => {
         const sel = row.querySelector("[name=rSrc]"), d = row.querySelector("[name=rDesc]"), unit = row.querySelector("[name=rUnit]"), cat = row.querySelector("[name=rCat]");
         attachSearch({sel, q: d, list: srcList(), empty: "Not for stock (or no link yet)"});
-        // suggestions under the item box as you type: links and stock items with similar names
-        const sug = document.createElement("div"); sug.className = "sugg"; sug.hidden = true; sug.setAttribute("role", "listbox");
-        row.querySelector(".rgrid").after(sug);
-        const showSugg = () => {
-          const text = d.value.trim(); if (text.length < 2 || document.activeElement !== d) { sug.hidden = true; return; }
-          const qw = queryWords(text), raw = nameWords(text);
-          const score = t => { const n = norm(t); return matchScore(t, qw) * 2 + raw.filter(w => n.includes(w)).length + (n.includes(norm(text)) ? 3 : 0); };
-          const links = S.links.map(l => ({v: "link:" + l.id, name: l.title, sub: ["Link", l.shop || host(l.url), l.price != null && l.price !== "" ? priceText(l) + (l.pack ? " / " + l.pack : "") : ""].filter(Boolean).join(" · "),
-            photo: l.photo || S.items.find(i => i.linkId === l.id && i.photo)?.photo || "", sw: swClass(l), s: (v => v > 0 && l.fav ? v + 0.5 : v)(score(l.title))}));
-          const shown = new Set(links.filter(o => o.s > 0).map(o => o.v.slice(5)));
-          const items = S.items.filter(i => !i.dead && !(i.linkId && shown.has(i.linkId))).map(i => ({v: "item:" + i.id, name: i.name, sub: ["In stock", i.qty != null ? fmtQ(i, i.qty) : ""].filter(Boolean).join(": "),
-            photo: i.photo || linkById(i.linkId)?.photo || "", sw: swClass(i), s: score(i.name)}));
-          const hits = [...links, ...items].filter(o => o.s > 0).sort((a, b) => b.s - a.s).slice(0, 6);
-          if (!hits.length) { sug.hidden = true; return; }
-          sug.innerHTML = hits.map(o => `<button type="button" class="sugg-opt" role="option" data-v="${esc(o.v)}">${o.photo ? `<span class="thumb sm"><img src="${esc(photoSrc(o.photo))}" alt=""></span>` : `<span class="thumb sm empty"><span class="sw ${o.sw}"></span></span>`}<span class="sugg-t"><b>${esc(o.name)}</b><small>${esc(o.sub)}</small></span></button>`).join("");
-          sug.hidden = false;
-        };
-        d.addEventListener("input", showSugg); d.addEventListener("focus", showSugg);
-        d.addEventListener("blur", () => setTimeout(() => { if (!sug.contains(document.activeElement)) sug.hidden = true; }, 150));
-        d.addEventListener("keydown", ev => { if (ev.key === "Escape" && !sug.hidden) { ev.stopPropagation(); sug.hidden = true; } });
-        sug.addEventListener("mousedown", ev => ev.preventDefault());
-        sug.addEventListener("click", ev => {
-          const b = ev.target.closest(".sugg-opt"); if (!b) return; ev.stopPropagation();
-          if (![...sel.options].some(o => o.value === b.dataset.v)) sel.insertAdjacentHTML("beforeend", `<option value="${esc(b.dataset.v)}"></option>`);
-          sel.value = b.dataset.v; sel.dispatchEvent(new Event("change")); sug.hidden = true;
-          row.querySelector("[name=rPrice]").focus();
-        });
+        attachSuggest({input: d, sel, after: row.querySelector(".rgrid"), onPicked: () => row.querySelector("[name=rPrice]").focus()});
         sel.addEventListener("change", () => {
           const {link, item} = resolveSrc(sel.value);
           const ph = link ? (link.photo || S.items.find(i => i.linkId === link.id && i.photo)?.photo) : item ? (item.photo || linkById(item.linkId)?.photo) : "";
