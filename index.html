@@ -180,7 +180,7 @@ a.ext{color:var(--ink);font-weight:600;text-decoration:underline;text-decoration
 .sheet .actions .r{display:flex;gap:8px;margin-left:auto}
 .usedrow{display:grid;grid-template-columns:1fr 116px 34px;gap:8px;align-items:center}
 .rline{border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;background:var(--sunk)}
-.rgrid{display:grid;grid-template-columns:1fr 96px 34px;gap:6px;align-items:center}
+.rgrid{display:grid;grid-template-columns:46px 1fr 86px 34px;gap:6px;align-items:center}
 .rgrid3{display:grid;grid-template-columns:80px 1fr 1fr;gap:6px}
 .uin{display:flex;align-items:center;gap:5px}
 .uin .u{font-size:.78rem;color:var(--muted);font-weight:600;min-width:24px}
@@ -679,9 +679,9 @@ function expRow(x){
     : x.qty ? `Quantity: ${x.qty} ${x.unit || ""}`.trim() : "";
   const disc = Number(x.discount) > 0 ? `Saved ${fmtCur(x.discount, x.currency)}${x.discountFor ? " (" + x.discountFor + ")" : ""}` : "";
   return `<div class="row clickable" data-a="editExp" data-id="${x.id}" role="button" tabindex="0">
-    ${x.photo ? thumb(x.photo, "", "receipt") : ""}
-    <div class="main"><div class="title">${esc(x.desc || EXP_CAT[x.cat] || "Expense")} ${x.event ? `<span class="pill fin">${esc(x.event)}</span> ` : ""}${x.receipt ? `<span class="pill uncounted">Receipt</span> ` : ""}${pend ? `<span class="pill low">Waiting for delivery</span>` : ""}</div><div class="sub">${sub}</div>
-      ${stockLine ? `<div class="sub">${esc(stockLine)}</div>` : ""}${x.receipt ? (() => { const g = S.expenses.filter(e => e.receipt === x.receipt); return `<div class="sub">${esc(`${x.receiptNote ? x.receiptNote + " · " : ""}receipt total ${money(sumAmt(g))} (${g.length} line${g.length === 1 ? "" : "s"})`)}</div>`; })() : ""}${x.notes ? `<div class="sub multi">${esc(x.notes)}</div>` : ""}${disc ? `<div class="sub">${esc(disc)}</div>` : ""}
+    ${(() => { const pp = link?.photo || item?.photo || ""; return pp ? thumb(pp, "", x.desc || "item") : x.photo ? thumb(x.photo, "", "receipt") : ""; })()}
+    <div class="main"><div class="title">${esc(x.desc || EXP_CAT[x.cat] || "Expense")} ${x.event ? `<span class="pill fin">${esc(x.event)}</span> ` : ""}${x.receipt ? `<span class="pill uncounted">Multi-item order</span> ` : ""}${pend ? `<span class="pill low">Waiting for delivery</span>` : ""}</div><div class="sub">${sub}</div>
+      ${stockLine ? `<div class="sub">${esc(stockLine)}</div>` : ""}${x.receipt ? (() => { const g = S.expenses.filter(e => e.receipt === x.receipt); return `<div class="sub">${esc(`${x.receiptNote ? x.receiptNote + " · " : ""}order total ${money(sumAmt(g))} (${g.length} line${g.length === 1 ? "" : "s"})`)}</div>`; })() : ""}${x.notes ? `<div class="sub multi">${esc(x.notes)}</div>` : ""}${x.photo && (link?.photo || item?.photo) ? `<div><button type="button" class="btn small ghost" data-a="viewPhoto" data-photo="${esc(x.photo)}">View receipt</button></div>` : ""}${disc ? `<div class="sub">${esc(disc)}</div>` : ""}
       ${pend && S.canWrite ? `<div><button type="button" class="btn small" data-a="deliver" data-id="${x.id}">Mark delivered</button></div>` : ""}</div>
     <div class="end" style="flex-direction:column;align-items:flex-end;gap:2px"><span class="money">${money(x.amount)}</span>${x.currency && x.currency !== "SGD" ? `<span class="sub num">${esc(fmtCur(x.origAmount, x.currency))}</span>` : ""}</div>
   </div>`;
@@ -752,7 +752,7 @@ function vExpenses(){
   const byCat = Object.entries(EXP_CAT).map(([k,l]) => [l, sumAmt(list.filter(x=>x.cat===k))]).filter(([,v]) => v > 0);
   const tab = tabBalance();
   return `<section>
-    <div class="sec-head"><h2>Expenses ${tally(list.length, S.expenses.length, "expense", "expenses")}</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="excel">Excel</button>${S.canWrite ? `<button class="btn" data-a="newReceipt">+ Receipt (many items)</button>` : ""}${addBtn("newExp","Add expense")}</div></div>
+    <div class="sec-head"><h2>Expenses ${tally(list.length, S.expenses.length, "expense", "expenses")}</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="excel">Excel</button>${S.canWrite ? `<button class="btn" data-a="newReceipt">+ Purchase multiple items</button>` : ""}${addBtn("newExp","Add expense")}</div></div>
     ${S.expenses.length || S.settle.length ? tabBox(tab) : ""}
     ${(() => { const p = S.expenses.filter(isPending).sort(bySaleDesc); return p.length ? `<h3>Waiting for delivery</h3><div class="list">${p.map(expRow).join("")}</div><h3>All expenses</h3>` : ""; })()}
     <span class="searchwrap"><input id="eq" type="search" placeholder="Search expenses, e.g. chain, Taobao, welder, Valerie" value="${esc(S.eq || "")}" aria-label="Search expenses"><button type="button" class="clearq" aria-label="Clear search" ${(S.eq) ? "" : "hidden"}>×</button></span>
@@ -1120,7 +1120,7 @@ function expenseForm(x, preset){
   const tgt = x ? stockTarget(x) : {};
   openSheet(`<h2>${x ? "Edit expense" : preset ? "Log a purchase" : "Add expense"}</h2>
     <form>
-      ${!x ? `<p class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Bought other things in the same order? <button type="button" class="btn small" data-a="toReceipt">Make it a receipt</button></p>` : ""}
+      ${!x ? `<p class="note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">Bought several things in one order? <button type="button" class="btn small" data-a="toReceipt">Purchase multiple items</button></p>` : ""}
       <div class="grid2">
         <label class="f">Date<input name="date" type="date" required value="${esc(e.date)}"></label>
         <label class="f">Amount<div class="uin"><input name="amount" type="number" step="0.01" min="0" required inputmode="decimal" value="${listPrice}"><select name="currency" id="expCur" style="width:auto" aria-label="Currency">${curOpts(e.currency||"SGD")}</select></div></label>
@@ -1285,13 +1285,13 @@ function receiptForm(preset){
     .map(l => ({v:"link:"+l.id, g: l.fav ? "★ Favourites" : "Wishlist / supplier links", t:(l.fav ? "★ " : "") + l.title + (l.shop ? " — " + l.shop : ""), fav: !!l.fav}))
     .concat([...S.items].filter(i => !i.dead).sort((a,b)=>a.name.localeCompare(b.name)).map(i => ({v:"item:"+i.id, g:"Stock items", t:i.name})));
   const lineHtml = () => `<div class="rline">
-      <div class="rgrid"><input name="rDesc" placeholder="Item, e.g. 14K GF cable chain" aria-label="Item"><input name="rPrice" type="number" step="0.01" min="0" inputmode="decimal" placeholder="price" aria-label="Price for this line"><button type="button" class="btn small ghost" data-a="rmLine" aria-label="Remove item">✕</button></div>
+      <div class="rgrid"><span class="thumb empty rthumb"><span class="sw none"></span></span><input name="rDesc" placeholder="Item, e.g. 14K GF cable chain" aria-label="Item"><input name="rPrice" type="number" step="0.01" min="0" inputmode="decimal" placeholder="price" aria-label="Price for this line"><button type="button" class="btn small ghost" data-a="rmLine" aria-label="Remove item">✕</button></div>
       <select name="rSrc" aria-label="Stock link"></select>
       <div class="rgrid3"><input name="rQty" type="number" step="any" min="0" inputmode="decimal" placeholder="qty" aria-label="Quantity"><select name="rUnit" aria-label="Unit">${opt({pcs:"pcs",m:"metres (m)",cm:"cm",ft:"feet (ft)",inch:"inches",set:"sets",pack:"packs"}, "pcs")}</select><select name="rCat" aria-label="Type">${opt(EXP_CAT, "stock")}</select></div>
     </div>`;
-  openSheet(`<h2>Log a receipt</h2>
+  openSheet(`<h2>Purchase multiple items</h2>
     <form>
-      <p class="note">For one order with several items. List each item and its price as on the receipt, then shipping, tax and discount at the bottom.</p>
+      <p class="note">Several things bought in one order. Add each item and its price, then shipping, tax and discount at the bottom, as on the receipt.</p>
       <div class="grid2">
         <label class="f">Date<input name="date" type="date" required value="${esc(pr.date || today())}"></label>
         <label class="f">Shop / supplier<input name="shop" value="${esc(pr.shop)}" placeholder="e.g. Taobao, Etsy shop name"></label>
@@ -1321,7 +1321,7 @@ function receiptForm(preset){
       <label class="keep"><input type="checkbox" name="delivered"> Already delivered (add the stock items to stock now)</label>
       ${photoField(pr.photo || "", "Receipt photo")}
       <label class="f">Notes<textarea name="notes" rows="2" placeholder="optional, e.g. order number">${esc(pr.notes)}</textarea></label>
-      <div class="actions"><span></span><div class="r"><button type="button" class="btn" data-a="closeSheet">Cancel</button><button class="btn primary" type="submit">Save receipt</button></div></div>
+      <div class="actions"><span></span><div class="r"><button type="button" class="btn" data-a="closeSheet">Cancel</button><button class="btn primary" type="submit">Save purchase</button></div></div>
     </form>`, async fd => {
       const descs = fd.getAll("rDesc"), prices = fd.getAll("rPrice"), srcs = fd.getAll("rSrc"), qtys = fd.getAll("rQty"), units = fd.getAll("rUnit"), cats = fd.getAll("rCat");
       const lines = descs.map((d, i) => ({desc: String(d).trim(), price: numOrNull(prices[i]), src: srcs[i], qty: numOrNull(qtys[i]), unit: units[i], cat: cats[i]}))
@@ -1352,13 +1352,13 @@ function receiptForm(preset){
       if (ship) {
         const r = S.db.collection("expenses").doc();
         await r.set({...base, desc: `Shipping${base.shop ? " – " + base.shop : ""}`, cat: "shipping", listPrice: ship, origAmount: ship, amount: Math.round(ship * rate * 100) / 100,
-          receiptNote: "Shipping for this receipt", photo, qty: null, unit: "pcs", linkId: "", itemId: "", delivered: false, by: S.me, createdAt: Date.now()});
+          receiptNote: "Shipping for this order", photo, qty: null, unit: "pcs", linkId: "", itemId: "", delivered: false, by: S.me, createdAt: Date.now()});
       }
       let added = 0;
       if (fd.get("delivered")) for (const [id, d] of ids) if (d.qty && (d.linkId || d.itemId)) { if (await deliver(id)) added++; }
       const total = sub + ship + tax - disc;
-      toast(`Receipt saved: ${lines.length} item${lines.length === 1 ? "" : "s"}${ship ? " + shipping" : ""}, ${fmtCur(total, cur)}${added ? `. ${added} added to stock` : ""}`);
-      logAct(`logged a receipt${base.shop ? " from " + base.shop : ""}: ${lines.length} item${lines.length === 1 ? "" : "s"}, ${money(Math.round(total * rate * 100) / 100)}`);
+      toast(`Purchase saved: ${lines.length} item${lines.length === 1 ? "" : "s"}${ship ? " + shipping" : ""}, ${fmtCur(total, cur)}${added ? `. ${added} added to stock` : ""}`);
+      logAct(`logged a purchase${base.shop ? " from " + base.shop : ""}: ${lines.length} item${lines.length === 1 ? "" : "s"}, ${money(Math.round(total * rate * 100) / 100)}`);
     }, form => {
       bindPhoto(form);
       const linesBox = form.querySelector("#rcLines"), curSel = form.querySelector("#rcCur"), rateIn = form.querySelector("#rcRate"), fxBox = form.querySelector("#rcFxBox"), fxNote = form.querySelector("#rcFxNote"), sumBox = form.querySelector("#rcSum");
@@ -1385,7 +1385,11 @@ function receiptForm(preset){
         const sel = row.querySelector("[name=rSrc]"), d = row.querySelector("[name=rDesc]"), unit = row.querySelector("[name=rUnit]"), cat = row.querySelector("[name=rCat]");
         attachSearch({sel, q: d, list: srcList(), empty: "Not for stock (or no link yet)"});
         sel.addEventListener("change", () => {
-          const {link, item} = resolveSrc(sel.value); if (!link && !item) return;
+          const {link, item} = resolveSrc(sel.value);
+          const ph = link ? (link.photo || S.items.find(i => i.linkId === link.id && i.photo)?.photo) : item ? (item.photo || linkById(item.linkId)?.photo) : "";
+          const src = link || item;
+          row.querySelector(".rthumb").outerHTML = thumb(ph || "", src ? swClass(src) : "", (link ? link.title : item?.name) || "item").replace('class="thumb', 'class="thumb rthumb');
+          if (!link && !item) return;
           d.value = link ? link.title : item.name; cat.value = "stock";
           unit.value = item ? (item.unit || "pcs") : (linkCat(link) === "chain" ? "m" : "pcs");
           if (link && link.priceCur && link.priceCur !== "SGD" && curSel.value === "SGD" && ![...form.querySelectorAll("[name=rPrice]")].some(e => e.value)) { curSel.value = link.priceCur; fetchFx(); }
