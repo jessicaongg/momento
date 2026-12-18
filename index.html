@@ -179,6 +179,10 @@ a.ext{color:var(--ink);font-weight:600;text-decoration:underline;text-decoration
 .sheet .actions{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;margin-top:4px}
 .sheet .actions .r{display:flex;gap:8px;margin-left:auto}
 .usedrow{display:grid;grid-template-columns:1fr 116px 34px;gap:8px;align-items:center}
+.usedrow.usedcard{display:flex;flex-direction:column;align-items:stretch;gap:6px;border:1px solid var(--line);border-radius:10px;padding:8px;background:var(--sunk)}
+.ugrid{display:grid;grid-template-columns:1fr 110px 34px;gap:6px;align-items:center}
+.sale-suggest{display:flex;flex-direction:column;gap:4px;border:1px dashed var(--line);border-radius:10px;padding:8px 10px;font-size:.84rem}
+.sale-suggest b{font-size:1rem}
 .rline{border:1px solid var(--line);border-radius:10px;padding:8px;display:flex;flex-direction:column;gap:6px;background:var(--sunk)}
 .rgrid{display:grid;grid-template-columns:46px 1fr 86px 34px;gap:6px;align-items:center}
 .rgrid3{display:grid;grid-template-columns:80px 1fr 1fr;gap:6px}
@@ -189,6 +193,7 @@ a.ext{color:var(--ink);font-weight:600;text-decoration:underline;text-decoration
 .sugg{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden;box-shadow:0 4px 14px rgba(0,0,0,.08)}
 .sugg-opt{display:flex;gap:8px;align-items:center;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:6px 8px;font:inherit;color:var(--ink);cursor:pointer;min-height:44px}
 .sugg-opt:last-child{border-bottom:0}
+.sugg-h{font-size:.74rem;font-weight:600;color:var(--muted);padding:6px 8px 2px}
 .sugg-opt:hover,.sugg-opt:focus-visible{background:var(--sunk)}
 .sugg-t{display:flex;flex-direction:column;min-width:0}
 .sugg-t b{font-weight:600;font-size:.88rem;overflow-wrap:anywhere}
@@ -386,6 +391,9 @@ const loading = k => !S.loaded[k] ? `<div class="empty">Loading…</div>` : null
 const addBtn = (action,label) => S.canWrite ? `<button class="btn primary" data-a="${action}">+ ${label}</button>` : "";
 
 const isM = it => !!it && it.unit === "m";
+// Selling price: per cm for chains and other length items, per piece (or its unit) otherwise
+const sellPerLabel = it => it && isLen(it.unit) ? "cm" : (it?.unit === "pcs" || !it?.unit ? "pc" : it.unit);
+const sellText = it => it && it.sellPrice != null && it.sellPrice !== "" ? `sells ${money(it.sellPrice)}/${sellPerLabel(it)}` : "";
 const fmtUse = (it, q) => isM(it) ? `${Math.round(q*10000)/100} cm` : `${q} ${it.unit||""}`;
 const photoSrc = id => /^https?:\/\//i.test(id || "") ? id : (window.MOMENTO_CONFIG?.supabaseUrl || "") + "/storage/v1/object/public/photos/" + encodeURIComponent(id);
 const thumb = (photo, metal, label) => photo
@@ -465,7 +473,7 @@ function itemRow(it, withQty=true){
   const pill = it.dead ? `<span class="pill uncounted">Dead stock</span>` : it.noRestock ? `<span class="pill uncounted">Not restocking</span>` : st==="low" ? `<span class="pill low">Low</span>` : st==="out" ? `<span class="pill out">Out</span>` : st==="uncounted" ? `<span class="pill uncounted">Not counted</span>` : "";
   const lines = (it.lines||[]).map(l=>`<span class="pill ${l}">${LINE_SHORT[l]}</span>`).join("");
   const fin = (!isBlank(it.karat) ? `<span class="pill fin">${esc(KARAT[it.karat])}</span> ` : "") + (!isBlank(it.finish) ? `<span class="pill fin">${esc(FINISH[it.finish])}</span>` : "");
-  const sub = [CAT[it.cat], it.style, it.cost!=null ? (it.cost > 0 && it.cost < 0.1 ? "S$" + Number(it.cost).toFixed(3) : money(it.cost))+" / "+(it.unit||"pc") : ""].filter(Boolean).map(esc).join(" · ");
+  const sub = [CAT[it.cat], it.style, it.cost!=null ? (it.cost > 0 && it.cost < 0.1 ? "S$" + Number(it.cost).toFixed(3) : money(it.cost))+" / "+(it.unit||"pc") : "", sellText(it)].filter(Boolean).map(esc).join(" · ");
   const q = it.qty==null ? "—" : (Math.round(it.qty*100)/100);
   const shade = !it.dead && !it.noRestock && (st === "low" || st === "out") ? " due" : (it.linkId && linkById(it.linkId)) ? "" : " nolink";
   return `<div class="row${shade}">
@@ -548,7 +556,7 @@ function vStock(){
   const order = {chain:0,jumpring:1,charm:2,spacer:3,findings:4,other:5};
   items.sort((a,b)=>(order[a.cat]-order[b.cat]) || a.name.localeCompare(b.name));
   return `<section>
-    <div class="sec-head"><h2>Stock ${f.cat === "dead" ? tally(items.length, S.items.filter(i => i.dead).length, "archived item", "archived items") : tally(items.length, S.items.filter(i => !i.dead).length, "item", "items")}</h2><div style="display:flex;gap:8px;flex-wrap:wrap">${S.canWrite?`<button class="btn" data-a="lengths">Chain lengths</button>`:""}<button class="btn" data-a="excel">Excel</button>${addBtn("newItem","Add item")}</div></div>
+    <div class="sec-head"><h2>Stock ${f.cat === "dead" ? tally(items.length, S.items.filter(i => i.dead).length, "archived item", "archived items") : tally(items.length, S.items.filter(i => !i.dead).length, "item", "items")}</h2><div style="display:flex;gap:8px;flex-wrap:wrap">${S.canWrite?`<button class="btn" data-a="lengths">Chain lengths</button><button class="btn" data-a="sellPrices">Selling prices</button>`:""}<button class="btn" data-a="excel">Excel</button>${addBtn("newItem","Add item")}</div></div>
     <div class="filters">
       <span class="searchwrap"><input id="q" type="search" placeholder="Search stock, e.g. rose 14k chain, birthstone" value="${esc(f.q)}" aria-label="Search stock"><button type="button" class="clearq" aria-label="Clear search" ${(f.q) ? "" : "hidden"}>×</button></span>
       ${chipset("cat",[["all","All"],["chain","Chains"],["jumpring","Jump rings"],["charm","Charms"],["connector","Connectors"],["spacer","Spacers"],["findings","Findings"],["other","Other"],["norestock","Not restocking"],["dead",`Archive (${S.items.filter(i=>i.dead).length})`]],f.cat)}
@@ -1006,9 +1014,11 @@ function whoPicker(){
   $("#sheetRoot").querySelectorAll("[data-who]").forEach(b => b.addEventListener("click", () => { setWho(b.dataset.who); closeSheet(); toast(`Logging as ${b.dataset.who}`); }));
 }
 
-function itemForm(it){
-  const e = it || {cat:"charm", metal:"", lines:["pj"], unit:"pcs"};
-  openSheet(`<h2>${it?"Edit item":"Add stock item"}</h2>
+function itemForm(it, copyOf){
+  // copyOf: start a new item from another one's details (no count, archive or "don't restock")
+  const e = it || (copyOf ? (({id, qty, dead, noRestock, linkId, photo, createdAt, updatedAt, updatedBy, updatedWho, ...rest}) => rest)(copyOf) : {cat:"charm", metal:"", lines:["pj"], unit:"pcs"});
+  openSheet(`<h2>${it?"Edit item":copyOf?"Add stock item (copied)":"Add stock item"}</h2>
+    ${copyOf ? `<p class="note">Details copied from “${esc(copyOf.name)}”. Change what's different, and pick its own supplier link and photo, then save.</p>` : ""}
     <form>
       <label class="f">Name<input name="name" required value="${esc(e.name)}" placeholder="e.g. Birthstone charm – March"></label>
       <div class="grid2">
@@ -1035,6 +1045,8 @@ function itemForm(it){
         <label class="f">Cost per unit (S$)<input name="cost" type="number" step="any" min="0" inputmode="decimal" value="${e.cost??""}"></label>
         <div class="f"><span>Supplier link <span class="note linkHint" style="font-weight:400"></span></span><select name="linkId" aria-label="Supplier link">${linkOpts(e.linkId)}</select></div>
       </div>
+      <label class="f">Selling price (S$ per <span class="sellPer">${esc(sellPerLabel(e))}</span>)<input name="sellPrice" type="number" step="any" min="0" inputmode="decimal" value="${e.sellPrice ?? ""}" placeholder="what you charge customers, e.g. 15"></label>
+      <p class="note" style="margin-top:-4px">Chains are priced per cm, so a 17 cm bracelet works itself out when you log a sale.</p>
       <div class="f">Dead stock
         <label class="keep"><input type="checkbox" name="noRestock" ${e.noRestock?"checked":""}> Don't restock (keep in stock, but no reminders when it runs low)</label>
         <label class="keep"><input type="checkbox" name="dead" ${e.dead?"checked":""}> Move to archive (dead stock: not selling, no restock alerts)</label>
@@ -1044,11 +1056,11 @@ function itemForm(it){
       </div>
       ${photoField(e.photo)}
       <label class="f">Notes<textarea name="notes">${esc(e.notes)}</textarea></label>
-      <div class="actions">${delBtn(!!it)}<div class="r"><button type="button" class="btn" data-a="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></div>
+      <div class="actions"><span style="display:flex;gap:8px;flex-wrap:wrap">${delBtn(!!it)}${it ? `<button type="button" class="btn" data-a="dupItem">Duplicate</button>` : ""}</span><div class="r"><button type="button" class="btn" data-a="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></div>
     </form>`, async fd => {
       const lines = ["pj","kc","un"].filter(k=>fd.get(k));
       const data = {name:fd.get("name").trim(), cat:fd.get("cat"), metal:fromNameIfUnsure(fd.get("metal"), e.metal, metalFromText(fd.get("name"))), finish:fromNameIfUnsure(fd.get("finish"), e.finish, finishFromText(fd.get("name"))), karat:fromNameIfUnsure(fd.get("karat"), e.karat, karatFromText(fd.get("name"))), connector: fd.get("cat") === "charm" && !!fd.get("connector"), style:fd.get("style").trim(), colour:fromNameIfUnsure(fd.get("colour"), e.colour, colourFromText(fd.get("name"))), lines,
-        qty:numOrNull(fd.get("qty")), unit:fd.get("unit"), lowAt:numOrNull(fd.get("lowAt")), cost:numOrNull(fd.get("cost")),
+        qty:numOrNull(fd.get("qty")), unit:fd.get("unit"), lowAt:numOrNull(fd.get("lowAt")), cost:numOrNull(fd.get("cost")), sellPrice:numOrNull(fd.get("sellPrice")),
         linkId:fd.get("linkId")||"", notes:fd.get("notes").trim(), photo:fd.get("photo")||"", ...stamp()};
       data.dead = !!fd.get("dead");
       data.noRestock = !!fd.get("noRestock");
@@ -1081,11 +1093,15 @@ function itemForm(it){
       logAct(it ? (it.qty !== data.qty ? `edited ${data.name}: ${fmtQ(data,it.qty)} → ${fmtQ(data,data.qty)}` : `edited ${data.name}`) : `added stock item ${data.name}`);
     }, form => { bindPhoto(form);
       const catSel = form.querySelector("[name=cat]"), connRow = form.querySelector(".connRow");
+      form.querySelector("[name=unit]").addEventListener("change", ev => { form.querySelector(".sellPer").textContent = sellPerLabel({unit: ev.target.value}); });
       form._connToggle = () => { if (connRow) connRow.hidden = catSel.value !== "charm"; };
       catSel.addEventListener("change", form._connToggle); form._connToggle();
       fillFromLink(form, it);
       const nameEl = form.querySelector("[name=name]");
       attachSearch({sel: form.querySelector("[name=linkId]"), q: nameEl, hint: form.querySelector(".linkHint"), list: linkChoices(), empty: "None", initial: nameEl.value});
+      if (it) form.querySelector('[data-a="dupItem"]')?.addEventListener("click", ev => { ev.stopPropagation(); itemForm(null, it); });
+      if (!it && !copyOf) attachSuggest({input: nameEl, after: nameEl.closest("label"), kinds: ["item"], heading: "Same item with small changes? Tap to copy its details:",
+        onPicked: v => { const src = itemById(v.slice(5)); if (!src) return; const typed = nameEl.value.trim(); itemForm(null, {...src, name: typed && norm(typed) !== norm(src.name) ? typed : src.name}); } });
       bindDelete(form, async () => { await S.db.collection("items").doc(it.id).delete(); toast("Item deleted"); logAct(`deleted stock item ${it.name}`); }); });
 }
 
@@ -1094,7 +1110,8 @@ function saleForm(s){
   const itemOpts = cur => `<option value="">Choose stock item</option>` + [...S.items].filter(i => !i.dead || i.id === cur).sort((a,b)=>a.name.localeCompare(b.name)).map(i=>`<option value="${i.id}" ${i.id===cur?"selected":""}>${esc(i.name)}${i.qty!=null?` (${i.qty} ${esc(i.unit||"")})`:""}</option>`).join("");
   const unitFor = id => { const it = itemById(id); return it ? (isM(it) ? "cm" : (it.unit||"pcs")) : ""; };
   const toInput = (id, q) => q == null ? "" : (isM(itemById(id)) ? Math.round(q*10000)/100 : q);
-  const usedRow = u => `<div class="usedrow"><select name="usedItem" aria-label="Material">${itemOpts(u?.itemId)}</select><div class="uin"><input name="usedQty" type="number" step="any" min="0" inputmode="decimal" value="${toInput(u?.itemId,u?.qty)}" placeholder="qty" aria-label="Amount used"><span class="u">${unitFor(u?.itemId)}</span></div><button type="button" class="btn small ghost" data-a="rmUsed" aria-label="Remove">✕</button></div>`;
+  const usedRow = u => `<div class="usedrow usedcard"><div class="ugrid"><input class="usedQ" value="${esc(itemById(u?.itemId)?.name || "")}" placeholder="Type the item used…" aria-label="Item used" autocomplete="off"><div class="uin"><input name="usedQty" type="number" step="any" min="0" inputmode="decimal" value="${toInput(u?.itemId,u?.qty)}" placeholder="qty" aria-label="Amount used"><span class="u">${unitFor(u?.itemId)}</span></div><button type="button" class="btn small ghost" data-a="rmUsed" aria-label="Remove">✕</button></div>
+    <select name="usedItem" aria-label="Or choose from the list">${itemOpts(u?.itemId)}</select></div>`;
   openSheet(`<h2>${s?"Edit sale":"Log a sale"}</h2>
     <form>
       <div class="grid2">
@@ -1110,6 +1127,7 @@ function saleForm(s){
         <label class="f">Discount for<input name="discountFor" value="${esc(e.discountFor)}" placeholder="e.g. friends, bundle, birthday promo"></label>
       </div>
       <p class="note" id="salePaid"></p>
+      <div class="sale-suggest" id="saleSuggest" hidden></div>
       <label class="f">Sold by<select name="who">${PEOPLE.map(p=>`<option ${p===(e.who||S.who)?"selected":""}>${p}</option>`).join("")}</select></label>
       <label class="f">Details<input name="desc" value="${esc(e.desc)}" placeholder="e.g. SS figaro + March birthstone, name engraved"></label>
       <div class="grid2">
@@ -1162,16 +1180,44 @@ function saleForm(s){
       const autoAll = () => form.querySelectorAll(".usedrow").forEach(autoLen);
       lineSel.addEventListener("change", autoAll);
       prodSel.addEventListener("change", autoAll);
+      // what to charge, from the selling prices of the materials picked
+      const sugBox = form.querySelector("#saleSuggest");
+      const suggest = () => {
+        const parts = [], missing = []; let total = 0;
+        form.querySelectorAll(".usedrow").forEach(row => {
+          const it = itemById(row.querySelector("[name=usedItem]").value), q = numOrNull(row.querySelector("[name=usedQty]").value); if (!it || !q) return;
+          if (it.sellPrice == null || it.sellPrice === "") { missing.push(it.name); return; }
+          const n = isM(it) || it.unit === "cm" ? q : isLen(it.unit) ? convLen(q, it.unit, "cm") : q;   // chains are entered in cm here
+          const v = Math.round(n * Number(it.sellPrice) * 100) / 100; total += v;
+          parts.push(`${it.name}: ${Math.round(n * 100) / 100} ${sellPerLabel(it)} × ${money(it.sellPrice)} = ${money(v)}`);
+        });
+        total = Math.round(total * 100) / 100;
+        sugBox.hidden = !parts.length && !missing.length;
+        sugBox.innerHTML = `${parts.length ? `<span>Price from your selling prices</span><b class="num">${money(total)}</b>${parts.map(t => `<span class="note">${esc(t)}</span>`).join("")}` : ""}
+          ${missing.length ? `<span class="note">No selling price yet: ${esc(missing.join(", "))}. Add it on the stock item (or Stock → Selling prices).</span>` : ""}
+          ${parts.length && S.canWrite ? `<div><button type="button" class="btn small primary" data-a="useSuggest" data-v="${total}">Use ${money(total)} as the price</button></div>` : ""}`;
+      };
+      const setupUsed = row => {
+        const q = row.querySelector(".usedQ"), sel = row.querySelector("[name=usedItem]");
+        attachSuggest({input: q, sel, after: row.querySelector(".ugrid"), kinds: ["item"], selValue: v => v.slice(5),
+          subOf: i => [i.qty != null ? "In stock: " + fmtQ(i, i.qty) : "", sellText(i)].filter(Boolean).join(" · "),
+          onPicked: () => row.querySelector("[name=usedQty]").focus()});
+      };
+      form.querySelectorAll(".usedrow").forEach(setupUsed);
       form.addEventListener("change", ev => {
-        if (ev.target.name === "usedItem") { const row = ev.target.closest(".usedrow"); row.querySelector(".u").textContent = unitFor(ev.target.value); autoLen(row); }
+        if (ev.target.name === "usedItem") { const row = ev.target.closest(".usedrow"); row.querySelector(".u").textContent = unitFor(ev.target.value);
+          const qb = row.querySelector(".usedQ"); if (qb) qb.value = itemById(ev.target.value)?.name || ""; autoLen(row); suggest(); }
       });
-      form.addEventListener("input", ev => { if (ev.target.name === "usedQty") ev.target.dataset.auto = "0"; });
+      form.addEventListener("input", ev => { if (ev.target.name === "usedQty") { ev.target.dataset.auto = "0"; suggest(); } });
       form.addEventListener("click", ev => {
         const t = ev.target.closest("[data-a]"); if (!t) return;
-        if (t.dataset.a==="addUsed") { form.querySelector("#usedList").insertAdjacentHTML("beforeend", usedRow()); }
-        if (t.dataset.a==="rmUsed") { t.closest(".usedrow").remove(); }
+        if (t.dataset.a==="addUsed") { form.querySelector("#usedList").insertAdjacentHTML("beforeend", usedRow()); setupUsed(form.querySelector("#usedList").lastElementChild); form.querySelector("#usedList").lastElementChild.querySelector(".usedQ").focus(); }
+        if (t.dataset.a==="rmUsed") { t.closest(".usedrow").remove(); suggest(); }
+        if (t.dataset.a==="useSuggest") { pEl.value = t.dataset.v; showPaid(); toast(`Price set to ${money(Number(t.dataset.v))}`); }
       });
-      if (!s && !(e.used||[]).length) form.querySelector("#usedList").insertAdjacentHTML("beforeend", usedRow());
+      if (!s && !(e.used||[]).length) { form.querySelector("#usedList").insertAdjacentHTML("beforeend", usedRow()); setupUsed(form.querySelector("#usedList").lastElementChild); }
+      lineSel.addEventListener("change", () => setTimeout(suggest)); prodSel.addEventListener("change", () => setTimeout(suggest));
+      suggest();
       bindDelete(form, async (restore) => {
         if (restore) await adjustStock(s.used||[], +1);
         await S.db.collection("sales").doc(s.id).delete(); toast(restore?"Sale deleted, stock returned":"Sale deleted");
@@ -1399,21 +1445,21 @@ function expenseForm(x, preset){
 // shipping as one Shipping expense, and tax / discount shared across the items by price.
 // Suggestions under an item box as you type: links and stock items with similar names, with photos.
 // Picking one selects it in `sel` (a link/stock drop-down) and fires its change event.
-function attachSuggest({input: d, sel, after, onPicked}){
+function attachSuggest({input: d, sel, after, onPicked, kinds = ["link","item"], heading = "", selValue = v => v, exclude = "", subOf = null}){
   const sug = document.createElement("div"); sug.className = "sugg"; sug.hidden = true; sug.setAttribute("role", "listbox");
   after.after(sug);
   const showSugg = () => {
     const text = d.value.trim(); if (text.length < 2 || document.activeElement !== d) { sug.hidden = true; return; }
     const qw = queryWords(text), raw = nameWords(text);
     const score = t => { const n = norm(t); return matchScore(t, qw) * 2 + raw.filter(w => n.includes(w)).length + (n.includes(norm(text)) ? 3 : 0); };
-    const links = S.links.map(l => ({v: "link:" + l.id, name: l.title, sub: ["Link", l.shop || host(l.url), l.price != null && l.price !== "" ? priceText(l) + (l.pack ? " / " + l.pack : "") : ""].filter(Boolean).join(" · "),
+    const links = (kinds.includes("link") ? S.links : []).filter(l => "link:" + l.id !== exclude).map(l => ({v: "link:" + l.id, name: l.title, sub: ["Link", l.shop || host(l.url), l.price != null && l.price !== "" ? priceText(l) + (l.pack ? " / " + l.pack : "") : ""].filter(Boolean).join(" · "),
       photo: l.photo || S.items.find(i => i.linkId === l.id && i.photo)?.photo || "", sw: swClass(l), s: (v => v > 0 && l.fav ? v + 0.5 : v)(score(l.title))}));
     const shown = new Set(links.filter(o => o.s > 0).map(o => o.v.slice(5)));
-    const items = S.items.filter(i => !i.dead && !(i.linkId && shown.has(i.linkId))).map(i => ({v: "item:" + i.id, name: i.name, sub: ["In stock", i.qty != null ? fmtQ(i, i.qty) : ""].filter(Boolean).join(": "),
+    const items = (kinds.includes("item") ? S.items : []).filter(i => !i.dead && "item:" + i.id !== exclude && !(kinds.includes("link") && i.linkId && shown.has(i.linkId))).map(i => ({v: "item:" + i.id, name: i.name, sub: subOf ? subOf(i) : ["In stock", i.qty != null ? fmtQ(i, i.qty) : ""].filter(Boolean).join(": "),
       photo: i.photo || linkById(i.linkId)?.photo || "", sw: swClass(i), s: score(i.name)}));
     const hits = [...links, ...items].filter(o => o.s > 0).sort((a, b) => b.s - a.s).slice(0, 6);
     if (!hits.length) { sug.hidden = true; return; }
-    sug.innerHTML = hits.map(o => `<button type="button" class="sugg-opt" role="option" data-v="${esc(o.v)}">${o.photo ? `<span class="thumb sm"><img src="${esc(photoSrc(o.photo))}" alt=""></span>` : `<span class="thumb sm empty"><span class="sw ${o.sw}"></span></span>`}<span class="sugg-t"><b>${esc(o.name)}</b><small>${esc(o.sub)}</small></span></button>`).join("");
+    sug.innerHTML = (heading ? `<div class="sugg-h">${esc(heading)}</div>` : "") + hits.map(o => `<button type="button" class="sugg-opt" role="option" data-v="${esc(o.v)}">${o.photo ? `<span class="thumb sm"><img src="${esc(photoSrc(o.photo))}" alt=""></span>` : `<span class="thumb sm empty"><span class="sw ${o.sw}"></span></span>`}<span class="sugg-t"><b>${esc(o.name)}</b><small>${esc(o.sub)}</small></span></button>`).join("");
     sug.hidden = false;
   };
   d.addEventListener("input", showSugg); d.addEventListener("focus", showSugg);
@@ -1422,8 +1468,10 @@ function attachSuggest({input: d, sel, after, onPicked}){
   sug.addEventListener("mousedown", ev => ev.preventDefault());
   sug.addEventListener("click", ev => {
     const b = ev.target.closest(".sugg-opt"); if (!b) return; ev.stopPropagation();
-    if (![...sel.options].some(o => o.value === b.dataset.v)) sel.insertAdjacentHTML("beforeend", `<option value="${esc(b.dataset.v)}"></option>`);
-    sel.value = b.dataset.v; sel.dispatchEvent(new Event("change")); sug.hidden = true;
+    if (sel) { const sv = selValue(b.dataset.v);
+      if (![...sel.options].some(o => o.value === sv)) sel.insertAdjacentHTML("beforeend", `<option value="${esc(sv)}"></option>`);
+      sel.value = sv; sel.dispatchEvent(new Event("change", {bubbles: true})); }
+    sug.hidden = true;
     if (onPicked) onPicked(b.dataset.v);
   });
 }
@@ -1929,6 +1977,33 @@ function woForm(x){
     }));
 }
 
+// One place to set what you charge for each stock item
+function sellPricesForm(){
+  const order = Object.keys(CAT);
+  const list = S.items.filter(i => !i.dead).sort((a, b) => order.indexOf(a.cat) - order.indexOf(b.cat) || a.name.localeCompare(b.name));
+  openSheet(`<h2>Selling prices</h2>
+    <form>
+      <p class="note">What you charge customers. Chains are per cm, everything else per piece. When you log a sale, the materials used add up to a price you can tell the customer.</p>
+      <span class="searchwrap"><input type="search" class="spQ" placeholder="Find an item…" aria-label="Find an item"></span>
+      <div class="list sp-list">${list.map(i => `<div class="row sp-row" data-name="${esc(norm(i.name + " " + (CAT[i.cat] || "")))}">
+        ${thumb(i.photo || linkById(i.linkId)?.photo || "", swClass(i), i.name)}
+        <div class="main"><div class="title">${esc(i.name)}</div><div class="sub">${esc([CAT[i.cat], i.cost != null ? "costs " + money(i.cost) + "/" + (i.unit || "pc") : ""].filter(Boolean).join(" · "))}</div></div>
+        <div class="end"><div class="uin" style="max-width:150px"><span class="u" style="min-width:auto">S$</span><input name="sp_${i.id}" type="number" step="any" min="0" inputmode="decimal" value="${i.sellPrice ?? ""}" aria-label="Selling price for ${esc(i.name)}"><span class="u">/${esc(sellPerLabel(i))}</span></div></div>
+      </div>`).join("") || `<div class="empty">No stock items yet.</div>`}</div>
+      <div class="actions"><span></span><div class="r"><button type="button" class="btn" data-a="closeSheet">Cancel</button><button class="btn primary" type="submit">Save prices</button></div></div>
+    </form>`, async fd => {
+      let n = 0;
+      for (const i of list) {
+        const v = numOrNull(fd.get("sp_" + i.id));
+        if ((v ?? null) !== (i.sellPrice ?? null)) { await S.db.collection("items").doc(i.id).update({sellPrice: v, ...stamp()}); n++; }
+      }
+      toast(n ? `Saved ${n} selling price${n === 1 ? "" : "s"}` : "No changes"); if (n) logAct(`updated ${n} selling price${n === 1 ? "" : "s"}`);
+    }, form => {
+      const q = form.querySelector(".spQ");
+      q.addEventListener("input", () => { const t = norm(q.value); form.querySelectorAll(".sp-row").forEach(r => r.hidden = !!t && !r.dataset.name.includes(t)); });
+    });
+}
+
 function lengthsForm(){
   openSheet(`<h2>Usual chain lengths</h2>
     <p class="note">When you log a sale and pick a chain, this length is filled in and taken off stock, so you don't need to measure every time. Include the little extra you trim off.</p>
@@ -1943,10 +2018,11 @@ function lengthsForm(){
     });
 }
 
-function linkForm(l){
-  const e = l || {metal:""};
-  openSheet(`<h2>${l?"Edit link":"Add supplier link"}</h2>
+function linkForm(l, copyOf){
+  const e = l || (copyOf ? (({id, fav, createdAt, updatedAt, ...rest}) => rest)(copyOf) : {metal:""});
+  openSheet(`<h2>${l?"Edit link":copyOf?"Add supplier link (copied)":"Add supplier link"}</h2>
     <form>
+      ${copyOf ? `<p class="note">Details copied from “${esc(copyOf.title)}”. Change what's different (e.g. the link or colour), then save.</p>` : ""}
       <label class="f">Product name<input name="title" required value="${esc(e.title)}" placeholder="e.g. 14K gold-filled cable chain 1.3mm"></label>
       <label class="f">Link<input name="url" type="url" inputmode="url" value="${esc(e.url)}" placeholder="https://…"></label>
       <div class="grid2">
@@ -1979,7 +2055,7 @@ function linkForm(l){
       <label class="f">Specifications<textarea name="specs" placeholder="Material: 925 sterling silver&#10;Thickness: 1.5mm&#10;Style: figaro&#10;Jump ring: 4mm, 22 gauge, closed">${esc(e.specs)}</textarea></label>
       <label class="f">Notes<textarea name="notes" rows="2" placeholder="e.g. ships in 7–10 days&#10;buy 2 at a time">${esc(e.notes)}</textarea></label>
       <p class="note">Link this to a stock item from that item's edit screen, so its buy link shows on the Restock tab.</p>
-      <div class="actions">${delBtn(!!l)}<div class="r"><button type="button" class="btn" data-a="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></div>
+      <div class="actions"><span style="display:flex;gap:8px;flex-wrap:wrap">${delBtn(!!l)}${l ? `<button type="button" class="btn" data-a="dupLink">Duplicate</button>` : ""}</span><div class="r"><button type="button" class="btn" data-a="closeSheet">Cancel</button><button class="btn primary" type="submit">Save</button></div></div>
     </form>`, async fd => {
       const url = fd.get("url").trim();
       const data = {title:fd.get("title").trim(), url, cat:fd.get("cat") || "other", colour:fromNameIfUnsure(fd.get("colour"), e.colour, colourFromText(fd.get("title"))), connector: fd.get("cat") === "charm" && !!fd.get("connector"), lines:["pj","kc","un"].filter(k=>fd.get(k)), shop:fd.get("shop").trim(), metal:fromNameIfUnsure(fd.get("metal"), e.metal, metalFromText(fd.get("title"))), finish:fromNameIfUnsure(fd.get("finish"), e.finish, finishFromText(fd.get("title"))), karat:fromNameIfUnsure(fd.get("karat"), e.karat, karatFromText(fd.get("title"))), price:numOrNull(fd.get("price")), priceCur:fd.get("priceCur")||"SGD",
@@ -2041,6 +2117,9 @@ function linkForm(l){
       connQ.addEventListener("input", () => filterConn(connQ.value));
       titleEl.addEventListener("input", () => { if (!connQ.value) filterConn(titleEl.value); });
       filterConn(titleEl.value);
+      if (l) form.querySelector('[data-a="dupLink"]')?.addEventListener("click", ev => { ev.stopPropagation(); linkForm(null, l); });
+      if (!l && !copyOf) attachSuggest({input: titleEl, after: titleEl.closest("label"), kinds: ["link"], heading: "Same product with small changes? Tap to copy its details:",
+        onPicked: v => { const src = linkById(v.slice(5)); if (!src) return; const typed = titleEl.value.trim(); linkForm(null, {...src, title: typed && norm(typed) !== norm(src.title) ? typed : src.title}); } });
       bindDelete(form, async () => { await S.db.collection("links").doc(l.id).delete(); toast("Link deleted"); logAct(`deleted supplier link ${l.title}`); }); });
 }
 
@@ -2087,7 +2166,7 @@ const loadXLSX = () => xlsxP ||= new Promise((res, rej) => {
   s.onerror = () => { xlsxP = null; rej(new Error("load")); };
   document.head.appendChild(s);
 });
-const STOCK_COLS = ["ID","Name","Type","Metal","Style / details","Used for","In stock","Unit","Restock at","Cost per unit (S$)","Supplier link","Notes","Dead stock","Finish","Connector","Karat","No restock","Colour"];
+const STOCK_COLS = ["ID","Name","Type","Metal","Style / details","Used for","In stock","Unit","Restock at","Cost per unit (S$)","Selling price (S$)","Supplier link","Notes","Dead stock","Finish","Connector","Karat","No restock","Colour"];
 const LINK_COLS = ["ID","Product name","Type","Link","Shop","Metal","Used for","Price","Currency","Pack size","Specifications","Notes","Photo","Finish","Favourite","Connector","Karat","Colour"];
 const EXP_COLS = ["ID","Date","Type","Item","Product link","Quantity","Unit","Delivered","Amount","Currency","Paid (S$)","Paid by","Payment","Shop / supplier","Notes","Finish","Karat","Colours","Event"];
 const SALES_COLS = ["Date","Line","Product","Details","Price (S$)","Discount (S$)","Discount for","Paid (S$)","Payment","Customer","Event","Materials used","Sold by","Photo"];
@@ -2131,7 +2210,7 @@ async function buildWorkbook(){
   const order = {chain:0,jumpring:1,charm:2,spacer:3,findings:4,other:5};
   const stock = [...S.items].sort((a,b)=>(order[a.cat]-order[b.cat]) || a.name.localeCompare(b.name)).map(i => ({
     "ID":i.id, "Name":i.name, "Type":CAT[i.cat]||"", "Metal":metalText(i.metal), "Style / details":i.style||"", "Used for":linesText(i.lines),
-    "In stock":i.qty ?? "", "Unit":i.unit||"", "Restock at":i.lowAt ?? "", "Cost per unit (S$)":i.cost ?? "",
+    "In stock":i.qty ?? "", "Unit":i.unit||"", "Restock at":i.lowAt ?? "", "Cost per unit (S$)":i.cost ?? "", "Selling price (S$)":i.sellPrice ?? "",
     "Supplier link":linkById(i.linkId)?.title||"", "Notes":i.notes||"", "Dead stock": i.dead ? "Yes" : "", "Finish": i.finish ? FINISH[i.finish] : "", "Connector": i.connector ? "Yes" : "", "Karat": i.karat ? KARAT[i.karat] : "", "No restock": i.noRestock ? "Yes" : "", "Colour": colourLabel(i.colour)}));
   const links = [...S.links].sort((a,b)=>(a.title||"").localeCompare(b.title||"")).map(l => ({
     "ID":l.id, "Product name":l.title||"", "Type":CAT[linkCat(l)]||"", "Link":l.url||"", "Shop":l.shop||"", "Metal":metalText(l.metal), "Used for":linesText(l.lines),
@@ -2142,7 +2221,7 @@ async function buildWorkbook(){
     "Materials used":(s.used||[]).map(u => { const it = itemById(u.itemId); return it ? fmtUse(it,u.qty)+" "+it.name : null; }).filter(Boolean).join(", "),
     "Sold by": s.who || (!s.by ? "" : s.by === S.me ? (S.myName || "") : nameOf(s.by)), "Photo": s.photo ? photoSrc(s.photo) : ""}));
   const add = (rows, cols, widths, name) => { const ws = X.utils.json_to_sheet(rows, {header:cols}); ws["!cols"] = widths.map(w=>({wch:w})); X.utils.book_append_sheet(wb, ws, name); };
-  add(stock, STOCK_COLS, [22,36,12,8,30,11,9,6,10,16,32,30,10,12,11,8,11,22], "Stock");
+  add(stock, STOCK_COLS, [22,36,12,8,30,11,9,6,10,16,16,32,30,10,12,11,8,11,22], "Stock");
   add(links, LINK_COLS, [22,36,42,18,8,11,10,9,12,46,30,40,12,10,11,8,22], "Links");
   const exps = [...S.expenses].sort(bySaleDesc).map(x => {
     const {link, item} = stockTarget(x);
@@ -2380,7 +2459,7 @@ async function planImport(file){
     const data = {name, cat:mapCat(pick(r,"type","category"), ex?.cat), metal:mapMetal(pick(r,"metal")),
       style:txt(pick(r,"style / details","style","details")), lines:mapLines(pick(r,"used for"), ex?.lines),
       qty:numCell(pick(r,"in stock","qty","quantity")), unit:mapUnit(pick(r,"unit"), ex?.unit), lowAt:numCell(pick(r,"restock at")),
-      cost:numCell(pick(r,"cost per unit","cost")), linkId, notes:txt(pick(r,"notes")),
+      cost:numCell(pick(r,"cost per unit","cost")), sellPrice:(v => v === "" || v == null ? (ex?.sellPrice ?? null) : numCell(v))(pick(r,"selling price (s$)","selling price","sell price")), linkId, notes:txt(pick(r,"notes")),
       dead: /^(y|yes|true|1|dead)$/.test(norm(pick(r,"dead stock"))), finish: mapFinish(pick(r,"finish")), karat: mapKarat(pick(r,"karat","carat","ct")),
       noRestock: /^(y|yes|true|1)$/.test(norm(pick(r,"no restock","don't restock","dont restock"))), colour: mapColour(pick(r,"colour","color")) || colourFromText(pick(r,"metal")),
       connector: /^(y|yes|true|1|connector)$/.test(norm(pick(r,"connector")))};
@@ -2465,6 +2544,7 @@ document.addEventListener("click", async ev => {
     case "viewPhoto": viewPhoto(t.dataset.photo); break;
     case "excel": excelSheet(); break;
     case "lengths": lengthsForm(); break;
+    case "sellPrices": if (S.canWrite) sellPricesForm(); break;
     case "newExp": receiptForm(); break;
     case "newSingleExp": expenseForm(); break;
     case "newPayback": paybackForm(); break;
